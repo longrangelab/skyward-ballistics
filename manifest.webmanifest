@@ -1,0 +1,16 @@
+{
+  "name": "Skyward Ballistics",
+  "short_name": "Skyward",
+  "description": "Long-range ballistic calculator. Your gear stays on this device.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#01274A",
+  "theme_color": "#01274A",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
