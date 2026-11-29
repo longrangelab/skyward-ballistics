@@ -6,7 +6,7 @@
  *
  * VERSION and FILES are filled in by the build (web/app/build.gradle.kts, task webSite).
  */
-const VERSION = "d52e7a990c4f";
+const VERSION = "924e2309a12a";
 const FILES = ["./", "9a318b88f61ef8a24dc8.wasm", "bccfa839aa4b38489c76.wasm", "drive-config.js", "icons/apple-touch-icon.png", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/logo.png", "index.html", "manifest.webmanifest", "platform.js", "skyward.js"];
 const CACHE = "skyward-" + VERSION;
 
