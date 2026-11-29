@@ -20,6 +20,13 @@
         body { position: fixed; inset: 0; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
         /* the app draws edge to edge; it pads its toolbar and tab bar by the notch / home indicator itself */
         #root { position: fixed; inset: 0; }
+        /* iOS Home Screen app with the see-through status bar: WebKit reports the page short by the
+           status bar's height, so "inset: 0" stops above the home indicator and leaves a blank band.
+           There are no browser bars in that mode, so 100vh is exactly the screen. */
+        @media (display-mode: standalone) {
+            html, body, #root { bottom: auto; height: 100vh; min-height: 100vh; }
+        }
+        html.homescreen, html.homescreen body, html.homescreen #root { bottom: auto; height: 100vh; min-height: 100vh; }
         #safe { position: fixed; top: 0; left: 0; width: 0; visibility: hidden;
                 padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
         #boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -29,6 +36,7 @@
         #boot.gone { opacity: 0; pointer-events: none; }
         #boot .err { font-weight: 400; max-width: 420px; line-height: 1.4; }
     </style>
+    <script>if (window.navigator.standalone === true) document.documentElement.className += " homescreen";</script>
 </head>
 <body>
 <div id="safe"></div>
