@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+    <title>Skyward Ballistics</title>
+    <meta name="description" content="Long-range ballistic calculator. Your gear stays in this browser on this device.">
+    <meta name="theme-color" content="#01274A">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Skyward">
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+    <style>
+        :root { --navy: #01274A; --cream: #FCF9F5; }
+        html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: var(--cream); overscroll-behavior: none; }
+        @media (prefers-color-scheme: dark) { html, body { background: #04182E; } }
+        body { position: fixed; inset: 0; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+        /* the app draws edge to edge; it pads its toolbar and tab bar by the notch / home indicator itself */
+        #root { position: fixed; inset: 0; }
+        #safe { position: fixed; top: 0; left: 0; width: 0; visibility: hidden;
+                padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+        #boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+                gap: 18px; background: var(--navy); color: var(--cream); font: 600 17px -apple-system, system-ui, sans-serif;
+                transition: opacity .25s; z-index: 10; text-align: center; padding: 24px; }
+        #boot img { width: 120px; height: 120px; }
+        #boot.gone { opacity: 0; pointer-events: none; }
+        #boot .err { font-weight: 400; max-width: 420px; line-height: 1.4; }
+    </style>
+</head>
+<body>
+<div id="safe"></div>
+<div id="root"></div>
+<div id="boot">
+    <img src="icons/logo.png" alt="">
+    <div id="bootText">Skyward Ballistics</div>
+</div>
+<script src="drive-config.js"></script>
+<script src="platform.js"></script>
+<script>
+    // Needs WebAssembly garbage collection: Safari 18.2 (iOS 18.2) or newer, Chrome 119, Firefox 120.
+    (function () {
+        var ok = typeof WebAssembly === "object" && (function () {
+            try { return WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,95,1,120,0])); } catch (e) { return false; }
+        })();
+        if (!ok) {
+            document.getElementById("bootText").innerHTML = "Skyward Ballistics<div class='err'><br>This browser is too old for the web app. " +
+                "On iPhone, update to iOS 18.2 or newer (Settings, General, Software Update), then open this page again.</div>";
+            return;
+        }
+        var s = document.createElement("script");
+        s.src = "skyward.js";
+        s.onerror = function () { document.getElementById("bootText").textContent = "Couldn't load the app. Check the connection and reload."; };
+        document.body.appendChild(s);
+    })();
+    if ("serviceWorker" in navigator && window.isSecureContext) {
+        navigator.serviceWorker.register("sw.js").catch(function () {});
+    }
+</script>
+</body>
+</html>
