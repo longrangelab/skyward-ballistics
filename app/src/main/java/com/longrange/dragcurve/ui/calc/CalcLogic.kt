@@ -230,6 +230,7 @@ object LoadFlags {
     const val ZERO = "Zero not confirmed"
     const val MV_NEEDED = "Muzzle velocity needed"
     const val MV_PREDICTED = "Muzzle velocity not measured"
+    const val MV_OTHER_FIREARM = "Muzzle velocity from another firearm"
     const val NEWER_BULLET_DATA = "Newer bullet data available"
 
     fun mvNeeded(l: Load) = l.muzzleVelocityFps < 300
@@ -237,6 +238,7 @@ object LoadFlags {
     fun list(l: Load, bullet: Bullet? = null): List<String> = buildList {
         if (mvNeeded(l)) add(MV_NEEDED)
         else if (l.muzzleVelocitySource == com.longrange.dragcurve.exchange.EmpiricalLink.MV_PREDICTED) add(MV_PREDICTED)
+        else if (com.longrange.dragcurve.exchange.AmmoCopy.mvFromOther(l)) add(MV_OTHER_FIREARM)
         if (!l.zeroConfirmed) add(ZERO)
         if (bullet != null && bullet.replacedBy.isNotEmpty()) add(NEWER_BULLET_DATA)
     }
