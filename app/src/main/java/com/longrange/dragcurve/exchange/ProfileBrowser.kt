@@ -335,3 +335,68 @@ object SkywardSourceReader : ProfileSourceReader {
         return rep.copy(summary = if (parts.isEmpty()) "Nothing to change: everything was already up to date." else parts.joinToString(". ") + ".")
     }
 }
+
+/**
+ * The ammo you already have in Skyward Ballistics, on every firearm, listed in the database browser so it can be
+ * copied onto another firearm. Only offered when there is a firearm to put it on; the ammo already on that
+ * firearm (and ammo already copied there) is left out.
+ */
+object MyAmmoSource {
+    const val ID = "my-ammo"
+    const val NAME = "My ammo (in Skyward)"
+    private const val RECORD_PREFIX = "mine:"
+    val source = ProfileSource(ID, "", NAME)
+
+    fun entries(store: ProfileStore, targetRifleId: String?): List<BrowseEntry> {
+        val rifles = store.rifles().associateBy { it.id }
+        if (targetRifleId == null || targetRifleId !in rifles) return emptyList()
+        val all = store.loads(null)
+        fun n(v: Double) = BulletCsvFormat.num(Math.round(v * 1000.0) / 1000.0)
+        return all.filter { it.rifleId != targetRifleId && !AmmoCopy.alreadyOn(it, targetRifleId, all) }.map { l ->
+            val rifle = rifles[l.rifleId]
+            val rifleName = rifle?.name ?: "a deleted firearm"
+            val b = store.bullet(l.bulletId)
+            val rc = l.recipe
+            val cartridge = rc?.cartridge?.takeIf { it.isNotBlank() } ?: rifle?.cartridge ?: ""
+            val charge = rc?.chargeGr?.let { n(it) + " gr" + (rc.powder.takeIf { p -> p.isNotBlank() }?.let { " $it" } ?: "") } ?: rc?.powder?.takeIf { it.isNotBlank() }
+            val mv = l.muzzleVelocityFps.takeIf { it >= 300 }?.let { "${n(Math.round(it).toDouble())} fps" }
+            BrowseEntry(
+                key = ProfileBrowser.key(source, BrowseKind.AMMO, l.id), sourceId = ID, sourceName = NAME,
+                kind = BrowseKind.AMMO, recordId = RECORD_PREFIX + l.id, title = l.name.ifBlank { "Unnamed ammo" },
+                summary = listOfNotNull("On $rifleName", cartridge.ifBlank { null }, b?.name, charge, mv).joinToString(" · "),
+                status = BrowseStatus.NEW, cartridge = cartridge, firearmRecordId = l.rifleId,
+                details = listOfNotNull(
+                    "Now on" to rifleName,
+                    "Bullet" to (b?.name ?: "missing"),
+                    "Muzzle velocity" to (mv?.let { "$it on $rifleName. Copied as a starting point: measure it in this barrel" } ?: "not set"),
+                    "Zero" to "${n(l.zeroRangeYd)} yd on $rifleName. Copied, marked not confirmed until you check it",
+                ) + ProfileBrowser.recipeDetails(rc) + listOfNotNull(l.notes.takeIf { it.isNotBlank() }?.let { "Notes" to it }),
+                searchText = ProfileBrowser.haystack(l.name, rifleName, cartridge, b?.name, b?.maker, rc?.bullet, rc?.powder, rc?.primer, rc?.brass, l.notes),
+                sourceStamp = l.updatedAt,
+            )
+        }
+    }
+
+    /** Copies the picked ammo onto [BrowsePick.targetRifleId]. The originals stay where they are. */
+    fun import(store: ProfileStore, pick: BrowsePick, newId: () -> String = { com.longrange.dragcurve.store.newId() }): ImportReport {
+        val rifles = store.rifles().associateBy { it.id }
+        val target = pick.targetRifleId?.let { rifles[it] }
+            ?: throw IllegalArgumentException("Choose the firearm to put the ammo on (Put on: …).")
+        val ids = pick.entries.filter { it.sourceId == ID && it.kind == BrowseKind.AMMO }.map { it.recordId.removePrefix(RECORD_PREFIX) }.toSet()
+        val all = store.loads(null)
+        var added = 0
+        var skipped = 0
+        for (l in all.filter { it.id in ids }) {
+            val now = store.loads(null)
+            if (l.rifleId == target.id || AmmoCopy.alreadyOn(l, target.id, now)) { skipped++; continue }
+            store.saveLoad(AmmoCopy.copy(l, rifles[l.rifleId], target, newId(), now.filter { it.rifleId == target.id }))
+            added++
+        }
+        val what = if (added == 1) "1 ammo" else "$added ammo"
+        return ImportReport(
+            added = added, updated = 0, renamed = 0, skipped = skipped,
+            messages = if (added > 0) listOf("Each copy keeps the zero and muzzle velocity from the firearm it came from, marked ⚠. Open it, check both on ${target.name}, and tap Save.") else emptyList(),
+            summary = if (added == 0) "Nothing copied: that ammo is already on ${target.name}." else "$what copied to ${target.name}. The originals are unchanged.",
+        )
+    }
+}

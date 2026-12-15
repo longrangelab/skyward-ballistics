@@ -35,6 +35,7 @@ import com.longrange.dragcurve.exchange.BrowseKind
 import com.longrange.dragcurve.exchange.BrowsePick
 import com.longrange.dragcurve.exchange.BrowseStatus
 import com.longrange.dragcurve.exchange.EmpiricalLink
+import com.longrange.dragcurve.exchange.MyAmmoSource
 import com.longrange.dragcurve.exchange.ProfileBrowser
 import com.longrange.dragcurve.exchange.SharedIntake
 import com.longrange.dragcurve.model.ImportReport
@@ -224,7 +225,9 @@ class ProfileBrowserActivity : CalcActivity() {
                     ProfileBrowser.markRead(s, src.id, now, why)
                 }
             }
-            Loaded(srcs, entries, txt, errs)
+            val mine = MyAmmoSource.entries(s, target)
+            entries += mine
+            Loaded(if (mine.isEmpty()) srcs else srcs + MyAmmoSource.source, entries, txt, errs)
         }) { r ->
             loading = false
             r.onSuccess { l ->
@@ -430,10 +433,11 @@ class ProfileBrowserActivity : CalcActivity() {
 
     private fun details(e: BrowseEntry) {
         val lines = ArrayList<String>()
-        lines += when (e.status) {
-            BrowseStatus.NEW -> "New: not in Skyward Ballistics yet."
-            BrowseStatus.UPDATE -> "Already here. Importing updates it from the database; your zero and other settings here are kept."
-            BrowseStatus.SAME -> "Already here and the same. Nothing to import."
+        lines += when {
+            e.sourceId == MyAmmoSource.ID -> "Your own ammo. Importing puts a copy on ${store.rifles().firstOrNull { it.id == putOn }?.name ?: "the firearm you chose"}; the original stays where it is."
+            e.status == BrowseStatus.NEW -> "New: not in Skyward Ballistics yet."
+            e.status == BrowseStatus.UPDATE -> "Already here. Importing updates it from the database; your zero and other settings here are kept."
+            else -> "Already here and the same. Nothing to import."
         }
         if (sources.size > 1) lines += "Database: ${e.sourceName}"
         bulletLine(e)?.let { lines += it.first }
@@ -492,6 +496,10 @@ class ProfileBrowserActivity : CalcActivity() {
         LibraryImport.background(this, {
             val reports = ArrayList<ImportReport>()
             for ((sid, entries) in bySource) {
+                if (sid == MyAmmoSource.ID) {
+                    reports += MyAmmoSource.import(s, BrowsePick(entries, picks, rifleId, putOn.ifEmpty { null }, ambiguousRifleId)) { newId("load") }
+                    continue
+                }
                 val text = textOf[sid] ?: continue
                 reports += ProfileBrowser.readerFor(text).import(text, s, BrowsePick(entries, picks, rifleId, putOn.ifEmpty { null }, ambiguousRifleId))
             }

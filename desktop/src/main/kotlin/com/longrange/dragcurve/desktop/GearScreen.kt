@@ -20,6 +20,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +52,7 @@ import com.longrange.dragcurve.model.TwistDirection
 import com.longrange.dragcurve.store.newId
 import com.longrange.dragcurve.ui.calc.BcSelection
 import com.longrange.dragcurve.ui.calc.BulletBook
+import com.longrange.dragcurve.exchange.AmmoCopy
 import com.longrange.dragcurve.exchange.BulletGroups
 import com.longrange.dragcurve.ui.calc.BulletSearch
 import com.longrange.dragcurve.ui.calc.DragSource
@@ -252,6 +255,34 @@ private fun AmmoTab(st: AppState) {
     }
 }
 
+@Composable
+private fun CopyToFirearm(st: AppState, initial: Load, rifles: List<Rifle>, onCopied: (Load) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val others = rifles.filter { it.id != initial.rifleId }
+    Box {
+        OutlinedButton(onClick = {
+            if (others.isEmpty()) st.tell("No other firearm", "Add the firearm you want to shoot this ammo in first. Then use Copy to firearm to put a copy on it.")
+            else open = true
+        }) { Text("Copy to firearm…") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            others.forEach { to ->
+                DropdownMenuItem(text = { Text(listOf(to.name, to.cartridge).filter { it.isNotBlank() }.joinToString(" · ")) }, onClick = {
+                    open = false
+                    val store = st.store
+                    val saved = store.loads(null).firstOrNull { it.id == initial.id } ?: initial
+                    val from = rifles.firstOrNull { it.id == saved.rifleId }
+                    val copy = AmmoCopy.copy(saved, from, to, newId(), store.loads(to.id))
+                    store.saveLoad(copy)
+                    st.changed()
+                    onCopied(store.loads(null).first { it.id == copy.id })
+                    st.tell("Copied to ${to.name}", "\"${copy.name}\" is now on ${to.name} too, and the original on ${from?.name ?: "the other firearm"} is unchanged. " +
+                        "The copy starts with the zero and muzzle velocity from ${from?.name ?: "the other firearm"}. Check both on ${to.name} and press Save before you rely on it.")
+                })
+            }
+        }
+    }
+}
+
 private fun newLoad(rifleId: String, bullet: Bullet?) = Load(
     id = "", rifleId = rifleId, name = bullet?.let { BulletSearch.title(it) } ?: "", bulletId = bullet?.id ?: "",
     muzzleVelocityFps = 2700.0, zeroRangeYd = 100.0,
@@ -342,6 +373,9 @@ private fun AmmoEditor(st: AppState, initial: Load, rifles: List<Rifle>, onSaved
             }
         }
         Section("Speed and zero") {
+            if (AmmoCopy.isCopy(l) && (!l.zeroConfirmed || AmmoCopy.mvFromOther(l)))
+                Text("Copied from another firearm, with that firearm's zero and muzzle velocity. Check both on this firearm, then press Save.",
+                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             FieldRow {
                 NumberField("Muzzle velocity", l.muzzleVelocityFps, { v -> bad.num("mv", v, { it in 300.0..5000.0 }, "Enter the muzzle velocity") { l = l.copy(muzzleVelocityFps = it) } },
                     Modifier.weight(1f), fmt, Quantity.VELOCITY, error = bad.err("mv"))
@@ -377,7 +411,7 @@ private fun AmmoEditor(st: AppState, initial: Load, rifles: List<Rifle>, onSaved
                 if (pts == null) { rowsError = err; return@EditorButtons }
                 custom = pts
             }
-            val toSave = BcSelection.apply(l.copy(name = l.name.trim(), bulletId = b.id, id = l.id.ifEmpty { newId() }, zeroConfirmed = true), b, s, customModel, custom)
+            val toSave = BcSelection.apply(AmmoCopy.confirmed(l).copy(name = l.name.trim(), bulletId = b.id, id = l.id.ifEmpty { newId() }, zeroConfirmed = true), b, s, customModel, custom)
             store.saveLoad(toSave)
             if (initial.bulletId != toSave.bulletId) store.dropReplacedLibraryBullet(initial.bulletId)
             st.changed()
@@ -386,6 +420,8 @@ private fun AmmoEditor(st: AppState, initial: Load, rifles: List<Rifle>, onSaved
             st.ask("Delete ${l.name}?", "The ammo is removed from this computer. Its bullet stays.", "Delete") {
                 store.deleteLoad(l.id); st.changed(); onDeleted()
             }
+        }, extra = {
+            if (!isNew) CopyToFirearm(st, initial, rifles, onCopied = onSaved)
         })
     }
     if (picking) BulletPicker(st, onPick = { b ->

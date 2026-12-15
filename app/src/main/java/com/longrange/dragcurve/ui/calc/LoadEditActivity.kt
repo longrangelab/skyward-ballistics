@@ -282,7 +282,9 @@ class LoadEditActivity : CalcActivity() {
         form.note("Optional. Your ammo's powder temperature when the muzzle velocity was measured, and the change in velocity (+/−) per degree.")
 
         form.header("Zero (sight-in)")
-        if (!l.zeroConfirmed) form.note("Zero not confirmed. Empirical Precision does not record a zero, so this is the usual 100 yd with no offset. Check it against how the firearm is sighted in, then tap Save.")
+        if (!l.zeroConfirmed) form.note(
+            if (com.longrange.dragcurve.exchange.AmmoCopy.isCopy(l)) "Zero not confirmed. This ammo was copied from another firearm, with that firearm's zero and muzzle velocity. Check both on this firearm, then tap Save."
+            else "Zero not confirmed. Empirical Precision does not record a zero, so this is the usual 100 yd with no offset. Check it against how the firearm is sighted in, then tap Save.")
         form.group {
             number("Zero Range", Quantity.DISTANCE, l.zeroRangeYd, { v -> if (v != null && v > 0) load = load.copy(zeroRangeYd = v) }, sub = "The distance the firearm is sighted in at")
             number("Zero Height", Quantity.LENGTH, l.zeroHeightIn, { v -> load = load.copy(zeroHeightIn = v ?: 0.0) }, signed = true, sub = "+ impact above aim")
@@ -469,7 +471,7 @@ class LoadEditActivity : CalcActivity() {
                 b = store.saveUserBullet(b)
             }
         }
-        l = BcSelection.apply(l.copy(bulletId = b.id, zeroConfirmed = true, recipe = l.recipe?.takeIf { !it.isEmpty }), b, src, editModel, finalRows)
+        l = BcSelection.apply(com.longrange.dragcurve.exchange.AmmoCopy.confirmed(l).copy(bulletId = b.id, zeroConfirmed = true, recipe = l.recipe?.takeIf { !it.isEmpty }), b, src, editModel, finalRows)
         val before = store.loads(null).firstOrNull { it.id == l.id }?.bulletId
         store.saveLoad(l)
         if (before != null && before != l.bulletId) store.dropReplacedLibraryBullet(before)
