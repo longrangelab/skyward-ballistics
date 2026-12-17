@@ -21,7 +21,7 @@ A ballistic calculator for Android, with a Windows version that shares the same 
 - **Windows app** with the same calculations, profiles and backup files.
 
 The app ships without a bullet library. On first start it offers to download Empirical
-Precision's free component library (about 1,100 bullets with G7 BCs, some with measured drag
+Precision's free component library (about 2,200 bullets with G7 BCs, some with measured drag
 curves, plus powders, primers, cases and cartridge names for reloading recipes) from Empirical
 Precision's own site, and checks for a newer copy about once a week if you let it. You can also
 add your own bullets or import bullet files you have. Each library is kept apart and labelled

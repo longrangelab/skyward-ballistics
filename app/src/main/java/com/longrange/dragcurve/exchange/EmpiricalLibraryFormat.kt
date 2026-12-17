@@ -13,7 +13,7 @@ import com.longrange.dragcurve.store.optSN
 
 object EmpiricalLibraryFormat : LibraryFormat, DetailedImport {
     const val COLLECTION = "Empirical Precision library"
-    const val URL = "https://empiricalprecision.com/master-db.json"
+    const val URL = "https://db.empiricalprecision.com/api/v1/snapshot/master"
     const val LICENSE = "Apache-2.0 (Empirical Precision repository licence)"
 
     override val id = "empirical-master"
