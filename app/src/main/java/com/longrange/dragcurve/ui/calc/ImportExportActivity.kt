@@ -399,8 +399,8 @@ abstract class ImportExportActivity : CalcActivity() {
         form.header("Component library")
         form.group {
             if (!s.installed) {
-                nav("Download the component library", "", sub = "Free from Empirical Precision: about 1,100 bullets with G7 BCs, plus powders, primers, " +
-                    "case makers and cartridge names for reloading recipes. About 1 MB.") {
+                nav("Download the component library", "", sub = "Free from Empirical Precision: about 2,200 bullets with G7 BCs, plus powders, primers, " +
+                    "case makers and cartridge names for reloading recipes. About 2 MB.") {
                     ComponentLibraryUi.setAutoUpdate(this@ImportExportActivity, true)
                     ComponentLibraryUi.download(this@ImportExportActivity) { render() }
                 }
