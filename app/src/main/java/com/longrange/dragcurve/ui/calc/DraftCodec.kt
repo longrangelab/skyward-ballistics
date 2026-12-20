@@ -82,6 +82,7 @@ object DraftCodec {
         put("notes", b.notes)
         put("coll", b.collection); b.provenance?.let { put("prov", JsonCodec.provenance(it)) }
         put("xids", JsonCodec.externalIds(b.externalIds))
+        put("rb", b.replacedBy)
     }.toString()
 
     fun bullet(s: String): Bullet = JSONObject(s).let { o ->
@@ -93,6 +94,7 @@ object DraftCodec {
             seasonalBcPoints = seasonal, caliber = o.optString("cal"), category = o.optString("cat"),
             source = o.optString("src", "user"), libraryOrder = if (o.has("order")) o.getInt("order") else null,
             notes = o.optString("notes"), collection = o.optString("coll"),
-            provenance = JsonCodec.provenance(o.optJSONObject("prov")), externalIds = JsonCodec.externalIds(o.optJSONObject("xids")))
+            provenance = JsonCodec.provenance(o.optJSONObject("prov")), externalIds = JsonCodec.externalIds(o.optJSONObject("xids")),
+            replacedBy = o.optString("rb"))
     }
 }
