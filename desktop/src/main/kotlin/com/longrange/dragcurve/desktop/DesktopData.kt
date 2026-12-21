@@ -29,10 +29,18 @@ object AppPaths {
     fun baseDir(): File {
         System.getProperty("skyward.dataDir")?.takeIf { it.isNotBlank() }?.let { return File(it) }
         val appData = System.getenv("APPDATA")
-        val windows = System.getProperty("os.name", "").lowercase().contains("windows")
-        return if (windows && !appData.isNullOrBlank()) File(appData, "Skyward Ballistics")
-        else File(System.getProperty("user.home"), ".skyward")
+        val home = System.getProperty("user.home")
+        return when {
+            isWindows && !appData.isNullOrBlank() -> File(appData, "Skyward Ballistics")
+            isMac -> File(home, "Library/Application Support/Skyward Ballistics")
+            else -> File(home, ".skyward")
+        }
     }
+
+    private val osName = System.getProperty("os.name", "").lowercase()
+    val isWindows = osName.contains("windows")
+    val isMac = osName.contains("mac")
+    val osLabel = when { isWindows -> "Windows"; isMac -> "macOS"; else -> "Linux" }
 }
 
 class DesktopData(val baseDir: File, clock: () -> Long = { System.currentTimeMillis() }) {

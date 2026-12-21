@@ -123,6 +123,10 @@ private fun installErrorLog(base: File) {
 }
 
 fun main() {
+    if (AppPaths.isMac) {
+        System.setProperty("apple.awt.application.name", APP_NAME)
+        System.setProperty("apple.awt.application.appearance", "system")
+    }
     val base = AppPaths.baseDir()
     installErrorLog(base)
     println("$APP_NAME $APP_VERSION starting. Data folder: ${base.absolutePath}")

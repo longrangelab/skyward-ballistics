@@ -171,6 +171,9 @@ fun BackupScreen(st: AppState) {
         }
     }
 
+    val driveExample = if (AppPaths.isMac) "Google Drive > My Drive > Skyward > skyward-sync.json in the Finder sidebar"
+        else "G:\\My Drive\\Skyward\\skyward-sync.json"
+
     fun chooseShared() {
         val f = FilePicker.open("Choose the shared sync file (e.g. skyward-sync.json in your Google Drive folder)").firstOrNull() ?: return
         data.sharedSync.choose(f); st.changed(); sync()
@@ -190,7 +193,7 @@ fun BackupScreen(st: AppState) {
             val path = remember(st.rev) { data.sharedSync.path }
             if (path == null) {
                 Note("Every device that uses the same file shows the same firearms, ammo, bullets, target cards and round counts after Sync. " +
-                    "Put the file in a Google Drive folder: with Google Drive for desktop installed it is on this computer too, for example G:\\My Drive\\Skyward\\skyward-sync.json.")
+                    "Put the file in a Google Drive folder: with Google Drive for desktop installed it is on this computer too, for example " + driveExample + ".")
                 Note("First device: create the file. Other devices: choose that same file.")
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(onClick = { chooseShared() }, enabled = busy == null) { Text("Choose the shared file…") }

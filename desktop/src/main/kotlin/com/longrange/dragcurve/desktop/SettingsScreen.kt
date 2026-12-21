@@ -33,11 +33,11 @@ fun SettingsScreen(st: AppState) {
             }
         }
         Section("Colours") {
-            Choice(listOf("system", "light", "dark"), s.theme, { when (it) { "system" -> "Like Windows"; "light" -> "Light"; else -> "Dark" } },
+            Choice(listOf("system", "light", "dark"), s.theme, { when (it) { "system" -> "Like ${AppPaths.osLabel}"; "light" -> "Light"; else -> "Dark" } },
                 { st.saveSettings(s.copy(theme = it)) })
         }
         Section("About") {
-            Note("$APP_NAME $APP_VERSION for Windows. Same calculations and files as the Android app.")
+            Note("$APP_NAME $APP_VERSION for ${AppPaths.osLabel}. Same calculations and files as the Android app.")
             Note("Data folder: ${st.data.baseDir.absolutePath}")
         }
         Section(AppInfo.DISCLAIMER_TITLE) {

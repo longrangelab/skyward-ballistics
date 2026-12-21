@@ -1,6 +1,6 @@
 # Skyward Ballistics
 
-A ballistic calculator for Android, with a Windows version that shares the same engine.
+A ballistic calculator for Android, with Windows and macOS versions that share the same engine.
 
 ## Features
 
@@ -18,7 +18,7 @@ A ballistic calculator for Android, with a Windows version that shares the same 
   sync through your own Google Drive, and restore earlier copies. Imports only add and update:
   the most recently edited copy wins.
 - **Light and dark themes.**
-- **Windows app** with the same calculations, profiles and backup files.
+- **Windows and macOS apps** with the same calculations, profiles and backup files.
 
 The app ships without a bullet library. On first start it offers to download Empirical
 Precision's free component library (about 2,200 bullets with G7 BCs, some with measured drag
@@ -64,3 +64,14 @@ The Windows app:
 ```bash
 ./gradlew :desktop:run
 ```
+
+The macOS app (build on a Mac; the disk image runs on Macs with the same chip as the build Mac):
+
+```bash
+./gradlew :desktop:macDmg
+```
+
+It writes `dist/SkywardBallistics-macOS-<chip>-<version>.dmg`. Use a JDK 17 from a vendor such as
+Amazon Corretto: Compose refuses to package with Homebrew's JDK. The app is not notarized, so a
+downloaded copy opens only after System Settings > Privacy & Security > Open Anyway. On macOS, data
+lives in `~/Library/Application Support/Skyward Ballistics`.

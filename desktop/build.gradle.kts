@@ -98,7 +98,9 @@ sourceSets.named("main") { resources.srcDir(iconDir) }
 tasks.named("processResources") { dependsOn(makeWindowsIcon) }
 
 val packageBase: File = (findProperty("skywardPackageDir") as String?)?.let { File(it) }
-    ?: if (rootDir.absolutePath.length > 80) File(System.getProperty("java.io.tmpdir"), "skyward-desktop-package")
+    // macOS: iCloud-synced folders (~/Documents, ~/Desktop) add Finder metadata that breaks code signing, so package outside them.
+    ?: if (System.getProperty("os.name").lowercase().contains("mac")) File(System.getProperty("user.home"), "Library/Caches/skyward-desktop-package")
+    else if (rootDir.absolutePath.length > 80) File(System.getProperty("java.io.tmpdir"), "skyward-desktop-package")
     else layout.buildDirectory.dir("compose/binaries").get().asFile
 
 compose.desktop {
@@ -107,7 +109,7 @@ compose.desktop {
         jvmArgs += listOf("-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-Xmx1g")
 
         nativeDistributions {
-            targetFormats(TargetFormat.Msi, TargetFormat.Exe)
+            targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Dmg)
             packageName = appName
             packageVersion = appVersion
             description = "Long-range ballistic calculator"
@@ -123,6 +125,14 @@ compose.desktop {
                 dirChooser = true
                 perUserInstall = true
                 upgradeUuid = "6f0b6d0e-3d8c-4c39-9a0c-5b8f2a8e7c11"
+            }
+
+            macOS {
+                iconFile.set(project.file("icons/skyward.icns"))
+                bundleID = "com.longrange.skyward"
+                dockName = appName
+                appCategory = "public.app-category.utilities"
+                // Ad-hoc signed, not notarized: a downloaded copy is blocked on first launch until System Settings > Privacy & Security > Open Anyway.
             }
         }
     }
@@ -140,3 +150,14 @@ val windowsZip by tasks.registering(Zip::class) {
     destinationDirectory.set(rootProject.layout.projectDirectory.dir("dist"))
 }
 
+
+val macDmg by tasks.registering(Copy::class) {
+    group = "distribution"
+    description = "Builds the macOS disk image and copies it to dist/SkywardBallistics-macOS-<chip>-<version>.dmg"
+    dependsOn("packageDmg")
+    from(File(packageBase, "main/dmg")) { include("*.dmg") }
+    // The bundled runtime matches the build Mac's chip, so the name says which Macs it runs on.
+    val arch = if (System.getProperty("os.arch") == "aarch64") "AppleSilicon" else "Intel"
+    rename { "SkywardBallistics-macOS-$arch-${appVersion.substringBeforeLast(".0")}.dmg" }
+    into(rootProject.layout.projectDirectory.dir("dist"))
+}
