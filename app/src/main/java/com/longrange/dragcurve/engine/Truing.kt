@@ -19,9 +19,9 @@ object Truing {
     )
 
     fun muzzleVelocity(rifle: Rifle, load: Load, bullet: Bullet, shot: ShotInputs, impacts: List<Impact>): Result {
-        val t = shot.atmosphere.temperatureF
+        val t = shot.ammoTemperatureF
         val mv0 = Engine.muzzleVelocity(load, t)
-        fun loadFor(v: Double) = load.copy(muzzleVelocityFps = v - load.velocityPerDegFps * (t - load.powderTempF))
+        fun loadFor(v: Double) = TempSpeeds.withSpeedAt(load, t, v)
         return fit(mv0, mv0 * 0.80, mv0 * 1.20, impacts) { v -> comeUps(rifle, loadFor(v), bullet, shot, impacts) }
     }
 

@@ -58,6 +58,7 @@ object DraftCodec {
         put("xids", JsonCodec.externalIds(l.externalIds))
         l.recipe?.let { put("recipe", JsonCodec.recipe(it)) }
         put("zc", l.zeroConfirmed); put("mvs", l.muzzleVelocitySource)
+        if (l.tempSpeeds.isNotEmpty()) put("ts", JsonCodec.tempSpeeds(l.tempSpeeds))
     }.toString()
 
     fun load(s: String): Load = JSONObject(s).let { o ->
@@ -69,7 +70,7 @@ object DraftCodec {
             zeroAtmosphere = if (o.has("za")) atmo(o.getJSONObject("za")) else null, notes = o.optString("notes"),
             externalRef = o.optS("ext"), externalIds = JsonCodec.externalIds(o.optJSONObject("xids")),
             recipe = JsonCodec.recipe(o.optJSONObject("recipe")), zeroConfirmed = o.optBoolean("zc", true),
-            muzzleVelocitySource = o.optString("mvs"))
+            muzzleVelocitySource = o.optString("mvs"), tempSpeeds = JsonCodec.tempSpeeds(o.optJSONArray("ts")))
     }
 
     fun bullet(b: Bullet): String = JSONObject().apply {

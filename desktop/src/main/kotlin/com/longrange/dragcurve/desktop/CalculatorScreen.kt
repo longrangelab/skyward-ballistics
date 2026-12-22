@@ -2,6 +2,7 @@ package com.longrange.dragcurve.desktop
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -25,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -135,6 +137,11 @@ fun CalculatorScreen(st: AppState) {
                     NumberField("Altitude", a.altitudeFt, { v -> if (v != null && v > -2000 && v < 20000) atmo { it.copy(altitudeFt = v) } },
                         Modifier.weight(1f), fmt, Quantity.ALTITUDE)
                 }
+                FieldRow {
+                    NumberField("Ammo temperature", shot.ammoTempF, { v -> if (v == null || (v > -80 && v < 160)) shot = shot.copy(ammoTempF = v) },
+                        Modifier.weight(1f), fmt, Quantity.TEMPERATURE, help = "Optional. Blank = the air temperature")
+                    Box(Modifier.weight(1f))
+                }
                 Choice(listOf(true, false), a.pressureIsAbsolute, { if (it) "Pressure measured here" else "Sea-level pressure (weather report)" },
                     { v -> atmo { it.copy(pressureIsAbsolute = v) } }, vertical = true)
                 Note(if (a.pressureIsAbsolute) "A pressure read where you shoot already includes the altitude." else "The altitude turns the weather report's sea-level pressure into the pressure where you shoot.")
@@ -153,7 +160,7 @@ fun CalculatorScreen(st: AppState) {
                 }
                 else -> {
                     val c = r.getOrThrow()
-                    Answer(c, rifle, fmt)
+                    Answer(c, rifle, load, shot, fmt)
                     RangeTable(st, c, rifle, fmt, shot.distanceYd, load.zeroRangeYd)
                 }
             }
@@ -170,7 +177,8 @@ private fun clockHint(h: Int): String = when (h) {
 }
 
 @Composable
-private fun Answer(c: CalcResult, rifle: Rifle, fmt: Fmt) {
+private fun Answer(c: CalcResult, rifle: Rifle, load: com.longrange.dragcurve.model.Load, shot: com.longrange.dragcurve.model.ShotInputs, fmt: Fmt) {
+    val s = fmt.s
     val row = c.row
     Section("At " + fmt.withUnit(Quantity.DISTANCE, row.rangeYd)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -187,7 +195,12 @@ private fun Answer(c: CalcResult, rifle: Rifle, fmt: Fmt) {
                 when { row.windDriftIn < -0.05 -> " left"; row.windDriftIn > 0.05 -> " right"; else -> "" }, Modifier.weight(1f))
         }
         val notes = buildList {
-            add("Muzzle velocity today: " + fmt.withUnit(Quantity.VELOCITY, c.solution.muzzleVelocityFps))
+            add("Muzzle velocity today: " + fmt.withUnit(Quantity.VELOCITY, c.solution.muzzleVelocityFps) +
+                if (com.longrange.dragcurve.ui.calc.AmmoTempText.dependsOnTemperature(load))
+                    " at " + com.longrange.dragcurve.ui.calc.AmmoTempText.temp(shot.ammoTemperatureF, s) +
+                        (if (shot.ammoTempF != null) " ammo temperature" else " air temperature") +
+                        (if (com.longrange.dragcurve.engine.TempSpeeds.hasTable(load)) ", from the ammo's temperature table" else "")
+                else "")
             c.solution.transonicYd?.let { add("Slows to transonic (Mach 1.2) at about " + fmt.withUnit(Quantity.DISTANCE, it)) }
             c.solution.subsonicYd?.let { add("Goes subsonic at about " + fmt.withUnit(Quantity.DISTANCE, it)) }
             if (c.solution.stabilityMuzzle < 1.4) add("Stability ${Num.fixed(c.solution.stabilityMuzzle, 2)}: marginal for this twist (1.4 or more is best).")
@@ -246,18 +259,29 @@ private fun RangeTable(st: AppState, c: CalcResult, rifle: Rifle, fmt: Fmt, dist
             val e = CalcCore.elevation(r, rifle, s)
             val w = CalcCore.windage(r, rifle, s)
             val mark = abs(r.rangeYd - distanceYd) < 0.5 || abs(r.rangeYd - zeroYd) < 0.5
-            TableRow(listOf(fmt.num(Quantity.DISTANCE, r.rangeYd, 0), e.value, e.clicks, w.value, w.clicks,
+            val band = com.longrange.dragcurve.ui.calc.SpeedBand.of(r.mach)
+            TableRow(listOf(fmt.num(Quantity.DISTANCE, r.rangeYd, 0) + (if (band.tag.isEmpty()) "" else " " + band.tag), e.value, e.clicks, w.value, w.clicks,
                 fmt.num(Quantity.VELOCITY, r.velocityFps, 0), fmt.num(Quantity.ENERGY, r.energyFtLb, 0), Num.fixed(r.tofS, 2)),
-                highlight = mark, subsonic = r.mach < 1.0)
+                highlight = mark, band = band)
         }
-        Note("Highlighted: your distance and the zero. Grey rows: the bullet is below the speed of sound.")
+        val bands = rows.map { com.longrange.dragcurve.ui.calc.SpeedBand.of(it.mach) }.toSet()
+        Note("Highlighted: your distance and the zero." +
+            (if (com.longrange.dragcurve.ui.calc.SpeedBand.TRANSONIC in bands) " Yellow rows marked T: transonic (Mach 1.2 to 1.0), where accuracy starts to suffer." else "") +
+            (if (com.longrange.dragcurve.ui.calc.SpeedBand.SUBSONIC in bands) " Red rows marked S: subsonic (below Mach 1.0)." else ""))
     }
 }
 
 @Composable
-private fun TableRow(cells: List<String>, header: Boolean = false, highlight: Boolean = false, subsonic: Boolean = false) {
-    val bg = if (highlight) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
-    val color = if (subsonic && !header) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurface
+private fun TableRow(cells: List<String>, header: Boolean = false, highlight: Boolean = false,
+                     band: com.longrange.dragcurve.ui.calc.SpeedBand = com.longrange.dragcurve.ui.calc.SpeedBand.SUPERSONIC) {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val bg = when {
+        highlight -> MaterialTheme.colorScheme.primaryContainer
+        band == com.longrange.dragcurve.ui.calc.SpeedBand.TRANSONIC -> if (dark) Color(0xFF5A4A08) else Color(0xFFFFE9A8)
+        band == com.longrange.dragcurve.ui.calc.SpeedBand.SUBSONIC -> if (dark) Color(0xFF6A2228) else Color(0xFFFFC9C9)
+        else -> Color.Transparent
+    }
+    val color = MaterialTheme.colorScheme.onSurface
     Row(Modifier.fillMaxWidth().background(bg, RoundedCornerShape(4.dp)).padding(vertical = 3.dp)) {
         cells.forEach { t ->
             Text(t, Modifier.weight(1f), textAlign = TextAlign.Center, color = color,

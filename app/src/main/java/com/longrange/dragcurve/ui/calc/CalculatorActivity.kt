@@ -62,6 +62,7 @@ class CalculatorActivity : CalcActivity() {
     private var moveRight = true
     private var stabilityView: TextView? = null
     private var daView: TextView? = null
+    private var mvView: TextView? = null
     private var windHourView: TextView? = null
     private var windSideView: TextView? = null
     private var gravityView: TextView? = null
@@ -312,9 +313,15 @@ class CalculatorActivity : CalcActivity() {
         val st = settings; val a = sh.atmosphere
         val temp = Num.trim(Units.toDisplay(Quantity.TEMPERATURE, a.temperatureF, st), 0) + " " + Units.label(Quantity.TEMPERATURE, st)
         val da = Num.trim(Units.toDisplay(Quantity.ALTITUDE, DensityAltitude.of(a), st), 0) + " " + Units.label(Quantity.ALTITUDE, st)
-        return if (st.useDensityAltitude) "$temp · density altitude $da"
+        val air = if (st.useDensityAltitude) "$temp · density altitude $da"
         else temp + " · " + Num.trim(Units.toDisplay(Quantity.PRESSURE, a.pressureInHg, st), 2) + " " + Units.label(Quantity.PRESSURE, st) +
             " · " + Num.trim(a.humidityPct, 0) + "% humidity"
+        val ammo = sh.ammoTempF?.let { " · ammo " + AmmoTempText.temp(it, st) } ?: ""
+        val l = sel.load
+        val mv = if (l != null && AmmoTempText.dependsOnTemperature(l))
+            " · " + Num.trim(Units.toDisplay(Quantity.VELOCITY, Engine.muzzleVelocity(l, sh.ammoTemperatureF), st), 0) + " " + Units.label(Quantity.VELOCITY, st)
+        else ""
+        return air + ammo + mv
     }
 
     private fun fineSummary(sh: ShotInputs): String {
@@ -329,7 +336,7 @@ class CalculatorActivity : CalcActivity() {
         val s = settings
         form.settings = s
         form.clear()
-        stabilityView = null; daView = null; windHourView = null; windSideView = null; gravityView = null
+        stabilityView = null; daView = null; mvView = null; windHourView = null; windSideView = null; gravityView = null
         val sh = shot
 
         form.header("Firearm and ammo")
@@ -428,6 +435,11 @@ class CalculatorActivity : CalcActivity() {
                 })
                 daView = info("Density altitude", "", sub = "Worked out from the values above")
             }
+            number("Ammo temperature", Quantity.TEMPERATURE, sh.ammoTempF, { v ->
+                if (v == null) update { copy(ammoTempF = null) }
+                else if (v > -80 && v < 160) update { copy(ammoTempF = v) }
+            }, signed = true, hint = "air", sub = "Optional, if it differs from the air. Blank = air")
+            if (sel.load != null) mvView = info("Muzzle velocity", "—", sub = sel.load?.let { AmmoTempText.source(it) })
         }
 
         fold("fine", "Fine corrections", { fineSummary(shot) }) {
@@ -497,13 +509,17 @@ class CalculatorActivity : CalcActivity() {
         val r = sel.rifle; val l = sel.load; val b = sel.bullet
         stabilityView?.let { tv ->
             if (r == null || l == null || b == null) { tv.text = "—"; return@let }
-            val mv = Engine.muzzleVelocity(l, shot.atmosphere.temperatureF)
+            val mv = Engine.muzzleVelocity(l, shot.ammoTemperatureF)
             val sg = runCatching { Engine.stability(b, r, mv, shot.atmosphere) }.getOrNull()
             if (sg == null || sg.isNaN()) { tv.text = "—"; return@let }
             val note = when { sg < 1.0 -> "  not stable"; sg < 1.4 -> "  borderline"; else -> "" }
             Motion.setTextIfChanged(tv, Num.fixed(sg, 2) + note)
             val normal = (tv.getTag(R.id.content) as? Int) ?: tv.currentTextColor.also { tv.setTag(R.id.content, it) }
             tv.setTextColor(if (note.isNotEmpty()) ContextCompat.getColor(this, R.color.sol_warn) else normal)
+        }
+        mvView?.let { tv ->
+            val l = sel.load
+            Motion.setTextIfChanged(tv, if (l == null) "—" else AmmoTempText.speed(l, shot, settings).replace(" (ammo)", "").replace(" (air)", ""))
         }
         daView?.let { tv ->
             val da = DensityAltitude.of(shot.atmosphere)

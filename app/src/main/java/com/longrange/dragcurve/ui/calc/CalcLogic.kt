@@ -318,6 +318,8 @@ object WindText {
 object CalcGuard {
     fun problem(r: Rifle, l: Load, b: Bullet): String? = when {
         l.muzzleVelocityFps <= 0 -> "Ammo '${l.name}' has no muzzle velocity. Edit the ammo and enter one."
+        com.longrange.dragcurve.engine.TempSpeeds.problem(l) != null ->
+            "Ammo '${l.name}': ${com.longrange.dragcurve.engine.TempSpeeds.problem(l)} Edit the ammo's temperature table."
         l.zeroRangeYd <= 0 -> "Ammo '${l.name}' has no zero range. Edit the ammo and enter one."
         l.dragScaleFactor <= 0 -> "Ammo '${l.name}' has a drag scale factor of 0. Edit the ammo."
         b.diameterIn <= 0 || b.weightGr <= 0 -> "The bullet of '${l.name}' has no diameter or weight. Edit the ammo."
@@ -345,6 +347,10 @@ object Calibration {
     fun baseMvFor(load: Load, mvAtTemp: Double, tempF: Double): Double =
         mvAtTemp - load.velocityPerDegFps * (tempF - load.powderTempF)
 
+    /** The ammo set to [mvAtTemp] at [tempF]: with a temperature table every speed moves by the same amount. */
+    fun withMv(load: Load, mvAtTemp: Double, tempF: Double): Load =
+        com.longrange.dragcurve.engine.TempSpeeds.withSpeedAt(load, tempF, mvAtTemp)
+
     fun hint(velocityMode: Boolean, machs: List<Double>): String? {
         if (machs.isEmpty()) return null
         val minMach = machs.min()
@@ -353,5 +359,75 @@ object Calibration {
             !velocityMode && minMach > 1.5 -> "All impacts are well supersonic: velocity truing suits them better."
             else -> null
         }
+    }
+}
+
+/** Where a row of the range table sits against the speed of sound. */
+enum class SpeedBand(val tag: String, val label: String) {
+    SUPERSONIC("", ""),
+    TRANSONIC("T", "Transonic (Mach 1.2 to 1.0)"),
+    SUBSONIC("S", "Subsonic (below Mach 1.0)");
+
+    companion object {
+        const val TRANSONIC_MACH = 1.2
+        fun of(mach: Double): SpeedBand = when {
+            mach < 1.0 -> SUBSONIC
+            mach < TRANSONIC_MACH -> TRANSONIC
+            else -> SUPERSONIC
+        }
+        const val LEGEND = "T = transonic (Mach 1.2 to 1.0): accuracy starts to suffer. S = subsonic (below Mach 1.0)."
+    }
+}
+
+/** One row of the ammo editor's temperature table while it's being typed; blanks are null. */
+data class TempDraft(var tempF: Double? = null, var mvFps: Double? = null, var zeroHeightIn: Double? = null, var zeroOffsetIn: Double? = null) {
+    val isEmpty get() = tempF == null && mvFps == null && zeroHeightIn == null && zeroOffsetIn == null
+}
+
+object TempRows {
+    fun drafts(rows: List<com.longrange.dragcurve.model.TempSpeed>): MutableList<TempDraft> =
+        rows.sortedBy { it.tempF }.map { TempDraft(it.tempF, it.mvFps, it.zeroHeightIn, it.zeroOffsetIn) }.toMutableList()
+
+    /** The rows to save, coldest first, or a problem in words. Wholly empty rows are dropped. */
+    fun finish(drafts: List<TempDraft>): Pair<List<com.longrange.dragcurve.model.TempSpeed>?, String?> {
+        val filled = drafts.filter { !it.isEmpty }
+        if (filled.any { it.tempF == null || it.mvFps == null })
+            return null to "Each temperature row needs both a temperature and a speed."
+        return filled.map { com.longrange.dragcurve.model.TempSpeed(it.tempF!!, it.mvFps!!, it.zeroHeightIn, it.zeroOffsetIn) }
+            .sortedBy { it.tempF } to null
+    }
+
+    fun encode(drafts: List<TempDraft>): String =
+        drafts.joinToString(";") { d -> listOf(d.tempF, d.mvFps, d.zeroHeightIn, d.zeroOffsetIn).joinToString(",") { it?.toString() ?: "" } }
+
+    fun decode(s: String?): MutableList<TempDraft>? {
+        if (s == null) return null
+        if (s.isEmpty()) return mutableListOf()
+        return s.split(';').map { p ->
+            val v = (p.split(',') + List(4) { "" }).take(4).map { it.toDoubleOrNull() }
+            TempDraft(v[0], v[1], v[2], v[3])
+        }.toMutableList()
+    }
+}
+
+/** The muzzle velocity in use for the shot, in words, for the main page's weather card. */
+object AmmoTempText {
+    fun dependsOnTemperature(l: Load) = l.velocityPerDegFps != 0.0 || com.longrange.dragcurve.engine.TempSpeeds.hasTable(l)
+
+    /** "2,750 fps at 25 °F (ammo)": the speed and the temperature that set it. */
+    fun speed(l: Load, shot: com.longrange.dragcurve.model.ShotInputs, s: com.longrange.dragcurve.model.AppSettings): String {
+        val mv = com.longrange.dragcurve.engine.Engine.muzzleVelocity(l, shot.ammoTemperatureF)
+        val v = Num.trim(Units.toDisplay(Quantity.VELOCITY, mv, s), 0) + " " + Units.label(Quantity.VELOCITY, s)
+        if (!dependsOnTemperature(l)) return v
+        return v + " at " + temp(shot.ammoTemperatureF, s) + if (shot.ammoTempF != null) " (ammo)" else " (air)"
+    }
+
+    fun temp(f: Double, s: com.longrange.dragcurve.model.AppSettings) =
+        Num.trim(Units.toDisplay(Quantity.TEMPERATURE, f, s), 0) + " " + Units.label(Quantity.TEMPERATURE, s)
+
+    fun source(l: Load): String = when {
+        com.longrange.dragcurve.engine.TempSpeeds.hasTable(l) -> "From the ammo's temperature table"
+        l.velocityPerDegFps != 0.0 -> "From the ammo's speed change per degree"
+        else -> "This ammo's speed doesn't change with temperature"
     }
 }

@@ -32,5 +32,7 @@
     <color name="sol_lead">#8EE59B</color>
     <color name="sol_windage2">#F0B79A</color>
     <color name="sol_warn">#FFB4AB</color>
+    <color name="tbl_transonic">#5A4A08</color>
+    <color name="tbl_subsonic">#6A2228</color>
     <color name="tag_empirical">#B9A4F0</color>
 </resources>
