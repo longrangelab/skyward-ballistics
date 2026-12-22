@@ -17,7 +17,7 @@ object LibraryWriter {
         "dragModel", "bcPoints", "seasonalBcPoints", "dragCurve",
         "dragModelOverride", "bcPointsOverride", "bcSeason", "dragScaleFactor",
         "muzzleVelocitySource",
-        "powderTempF", "velocityPerDegFps", "zeroRangeYd", "zeroHeightIn", "zeroOffsetIn", "zeroConfirmed", "zeroAtmosphere",
+        "powderTempF", "velocityPerDegFps", "tempSpeeds", "ammoTempF", "tempF", "mvFps", "zeroRangeYd", "zeroHeightIn", "zeroOffsetIn", "zeroConfirmed", "zeroAtmosphere",
         "recipe", "bullet", "powder", "chargeGr", "primer", "brass", "firings", "coalIn", "cbtoIn", "cbtoComparator",
         "shoulderBumpIn", "shoulderComparator",
         "altitudeFt", "pressureInHg", "pressureIsAbsolute", "temperatureF", "humidityPct",
