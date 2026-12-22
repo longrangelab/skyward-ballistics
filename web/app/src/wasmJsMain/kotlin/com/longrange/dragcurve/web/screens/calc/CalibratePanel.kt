@@ -1,5 +1,7 @@
 package com.longrange.dragcurve.web.screens.calc
 
+import com.longrange.dragcurve.ui.calc.AmmoTempText
+import com.longrange.dragcurve.engine.TempSpeeds
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -134,9 +136,10 @@ internal fun CalibratePanel(cal: CalibrateState, r: Rifle, l: Load, b: Bullet, s
     Group {
         InfoRow("Uphill / downhill angle", Num.trim(shot.lookAngleDeg, 1) + "°", first = true)
         InfoRow("Temperature", Num.trim(Units.toDisplay(Quantity.TEMPERATURE, shot.atmosphere.temperatureF, st), 1) + " " + Units.label(Quantity.TEMPERATURE, st))
+        if (shot.ammoTempF != null) InfoRow("Ammo temperature", AmmoTempText.temp(shot.ammoTemperatureF, st))
         InfoRow("Wind", speedText(shot.windSpeed1Mph) + " @ " + Num.trim(shot.windAngleDeg, 0) + "°")
-        InfoRow("Muzzle Velocity", velText(Engine.muzzleVelocity(l, shot.atmosphere.temperatureF)),
-            sub = if (l.velocityPerDegFps != 0.0) "at this temperature" else null)
+        InfoRow("Muzzle Velocity", velText(Engine.muzzleVelocity(l, shot.ammoTemperatureF)),
+            sub = if (AmmoTempText.dependsOnTemperature(l)) "at this temperature" else null)
         InfoRow("Drag Scale Factor", Num.trim(l.dragScaleFactor, 4))
     }
 
@@ -185,7 +188,7 @@ internal fun CalibratePanel(cal: CalibrateState, r: Rifle, l: Load, b: Bullet, s
 
     cal.result?.let { res ->
         val toDial = { mil: Double -> Adjust.dial(mil, r.elevationUnit, r.elevationCorrection) }
-        val t = shot.atmosphere.temperatureF
+        val t = shot.ammoTemperatureF
         Header("Result")
         Group {
             if (cal.resultForVelocity) InfoRow("New Muzzle Velocity", velText(res.value), first = true,
@@ -204,11 +207,13 @@ internal fun CalibratePanel(cal: CalibrateState, r: Rifle, l: Load, b: Bullet, s
 
 private fun confirmApply(cal: CalibrateState, res: Truing.Result, l: Load, shot: ShotInputs) {
     val st = AppState.settings
-    val t = shot.atmosphere.temperatureF
+    val t = shot.ammoTemperatureF
     val forVelocity = cal.resultForVelocity
-    val updated = if (forVelocity) l.copy(muzzleVelocityFps = Calibration.baseMvFor(l, res.value, t)) else l.copy(dragScaleFactor = res.value)
+    val updated = if (forVelocity) Calibration.withMv(l, res.value, t) else l.copy(dragScaleFactor = res.value)
     val what = if (forVelocity) {
-        val base = if (l.velocityPerDegFps != 0.0)
+        val base = if (TempSpeeds.hasTable(l))
+            " (every speed in its temperature table moves by the same ${velText(abs(updated.muzzleVelocityFps - l.muzzleVelocityFps))})"
+        else if (l.velocityPerDegFps != 0.0)
             " (${velText(updated.muzzleVelocityFps)} at the powder temperature ${Num.trim(Units.toDisplay(Quantity.TEMPERATURE, l.powderTempF, st), 0)}${Units.label(Quantity.TEMPERATURE, st)})" else ""
         "Set the muzzle velocity of \"${l.name}\" to ${velText(res.value)} at this temperature$base?"
     } else "Set the drag scale factor of \"${l.name}\" to ${Num.fixed(res.value, 4)}?"

@@ -1,5 +1,9 @@
 package com.longrange.dragcurve.web.screens.calc
 
+import androidx.compose.ui.graphics.luminance
+import com.longrange.dragcurve.engine.TempSpeeds
+import com.longrange.dragcurve.ui.calc.AmmoTempText
+import com.longrange.dragcurve.ui.calc.SpeedBand
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -246,7 +250,13 @@ private fun SolutionTab(r: Rifle, l: Load, b: Bullet, shot: ShotInputs, st: AppS
     Header("Details")
     Group {
         InfoRow("Muzzle velocity", velText(sol.muzzleVelocityFps), first = true,
-            sub = if (l.velocityPerDegFps != 0.0) "adjusted for powder temperature" else null)
+            sub = when {
+                TempSpeeds.hasTable(l) -> "from the ammo's temperature table, at " +
+                    AmmoTempText.temp(shot.ammoTemperatureF, st) + if (shot.ammoTempF != null) " (ammo temperature)" else ""
+                l.velocityPerDegFps != 0.0 -> "adjusted for powder temperature, at " +
+                    AmmoTempText.temp(shot.ammoTemperatureF, st) + if (shot.ammoTempF != null) " (ammo temperature)" else ""
+                else -> null
+            })
         InfoRow("Drag data used", dragLabel(l, b, shot, st))
         InfoRow("Mach at target", Num.fixed(row.mach, 2), sub = "Bullet speed compared with the speed of sound")
         val sgText = Num.fixed(sol.stabilityMuzzle, 2) + when { sol.stabilityMuzzle < 1.0 -> " not stable"; sol.stabilityMuzzle < 1.4 -> " borderline"; else -> "" }
@@ -299,10 +309,13 @@ private fun BigCard(caption: String, value: String, unit: String, clicks: String
     }
 }
 
+private class TableLine(val values: List<String>, val isTarget: Boolean, val band: SpeedBand)
+
 private class TableData(
     val blocks: List<Pair<String, List<Pair<String, String>>>>,
     val heads: List<String>,
-    val rows: List<Pair<List<String>, Boolean>>,
+    val rows: List<TableLine>,
+    val bands: Set<SpeedBand>,
     val text: String,
 )
 
@@ -331,7 +344,7 @@ private fun buildTable(sol: Solution, r: Rifle, l: Load, b: Bullet, shot: ShotIn
             "Pressure" to Num.trim(Units.toDisplay(Quantity.PRESSURE, atmo.pressureInHg, st), 2) + " " + Units.label(Quantity.PRESSURE, st) +
                 if (atmo.pressureIsAbsolute) " abs" else "",
             "Humidity" to Num.trim(atmo.humidityPct, 0) + "%",
-        ),
+        ) + (shot.ammoTempF?.let { listOf("Ammo temp" to AmmoTempText.temp(it, st)) } ?: emptyList()),
         "Shot data" to (listOf(
             "Distance" to distText(shot.distanceYd),
             "Look angle" to Num.trim(shot.lookAngleDeg, 1) + "°",
@@ -357,11 +370,15 @@ private fun buildTable(sol: Solution, r: Rifle, l: Load, b: Bullet, shot: ShotIn
     text.append('\n').append(heads.joinToString("\t") { it.replace('\n', ' ') }).append('\n')
     var rows = sol.rows.filter { it.rangeYd > 0 }
     if (st.tableSortDescending) rows = rows.reversed()
+    val bands = HashSet<SpeedBand>()
     val out = rows.map { row ->
         val isTarget = abs(row.rangeYd - shot.distanceYd) < 1e-6
         val isZero = abs(row.rangeYd - l.zeroRangeYd) < 1e-6
+        val band = SpeedBand.of(row.mach)
+        bands += band
         val values = listOf(
-            (if (isZero) "• " else "") + Num.trim(Units.toDisplay(Quantity.DISTANCE, row.rangeYd, st), 0),
+            (if (isZero) "• " else "") + Num.trim(Units.toDisplay(Quantity.DISTANCE, row.rangeYd, st), 0) +
+                (if (band.tag.isEmpty()) "" else " " + band.tag),
             Num.fixed(Units.toDisplay(Quantity.LENGTH, row.pathIn, st), if (metricLen) 1 else 2),
             Adjust.text(Adjust.dial(row.comeUpMil, r.elevationUnit, r.elevationCorrection), Adjust.Axis.ELEVATION, prec, r.elevationClick, pm),
             Num.fixed(Units.toDisplay(Quantity.LENGTH, row.windageIn, st), if (metricLen) 1 else 2),
@@ -371,9 +388,10 @@ private fun buildTable(sol: Solution, r: Rifle, l: Load, b: Bullet, shot: ShotIn
             Num.fixed(row.tofS, 2),
         )
         text.append(values.joinToString("\t")).append('\n')
-        values to isTarget
+        TableLine(values, isTarget, band)
     }
-    return TableData(blocks, heads, out, text.toString())
+    if (SpeedBand.TRANSONIC in bands || SpeedBand.SUBSONIC in bands) text.append('\n').append(SpeedBand.LEGEND).append('\n')
+    return TableData(blocks, heads, out, bands, text.toString())
 }
 
 private val COL_W = intArrayOf(78, 78, 74, 78, 74, 72, 80, 62)
@@ -397,6 +415,9 @@ private fun TableTab(r: Rifle, l: Load, b: Bullet, shot: ShotInputs, st: AppSett
     val headBg = MaterialTheme.colorScheme.surfaceContainerHighest
     val stripe = MaterialTheme.colorScheme.surfaceContainer
     val hilite = MaterialTheme.colorScheme.primaryContainer
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val transonic = if (dark) Color(0xFF5A4A08) else Color(0xFFFFE9A8)
+    val subsonic = if (dark) Color(0xFF6A2228) else Color(0xFFFFC9C9)
     Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
         Column(Modifier.width(totalW.dp)) {
             t.blocks.forEach { (title, pairs) ->
@@ -412,11 +433,29 @@ private fun TableTab(r: Rifle, l: Load, b: Bullet, shot: ShotInputs, st: AppSett
                 }
             }
             Row(Modifier.background(headBg).height(IntrinsicSize.Min)) { t.heads.forEachIndexed { i, h -> Cell(h, COL_W[i], bold = true) } }
-            t.rows.forEachIndexed { idx, (values, isTarget) ->
-                val bg = when { isTarget -> hilite; idx % 2 == 1 -> stripe; else -> Color.Transparent }
-                Row(Modifier.background(bg).height(IntrinsicSize.Min)) { values.forEachIndexed { i, v -> Cell(v, COL_W[i], bold = isTarget) } }
+            t.rows.forEachIndexed { idx, line ->
+                val bg = when {
+                    line.isTarget -> hilite
+                    line.band == SpeedBand.SUBSONIC -> subsonic
+                    line.band == SpeedBand.TRANSONIC -> transonic
+                    idx % 2 == 1 -> stripe
+                    else -> Color.Transparent
+                }
+                Row(Modifier.background(bg).height(IntrinsicSize.Min)) { line.values.forEachIndexed { i, v -> Cell(v, COL_W[i], bold = line.isTarget) } }
             }
         }
+    }
+    if (SpeedBand.TRANSONIC in t.bands) BandKey("T", "Transonic: Mach 1.2 to 1.0. Accuracy starts to suffer", transonic)
+    if (SpeedBand.SUBSONIC in t.bands) BandKey("S", "Subsonic: below Mach 1.0", subsonic)
+}
+
+@Composable
+private fun BandKey(tag: String, label: String, color: Color) {
+    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(34.dp).height(26.dp).background(color), contentAlignment = Alignment.Center) {
+            Text(tag, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }
+        Text(label, Modifier.padding(start = 10.dp), fontSize = 15.sp)
     }
 }
 

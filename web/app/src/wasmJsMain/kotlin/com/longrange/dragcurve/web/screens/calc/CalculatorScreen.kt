@@ -39,6 +39,7 @@ import com.longrange.dragcurve.ui.calc.BcSelection
 import com.longrange.dragcurve.ui.calc.CalcGuard
 import com.longrange.dragcurve.ui.calc.DensityAltitude
 import com.longrange.dragcurve.ui.calc.LoadFlags
+import com.longrange.dragcurve.ui.calc.AmmoTempText
 import com.longrange.dragcurve.ui.calc.Num
 import com.longrange.dragcurve.ui.calc.Quantity
 import com.longrange.dragcurve.ui.calc.Units
@@ -128,13 +129,18 @@ private fun angleSummary(sh: ShotInputs): String {
     return parts.joinToString(" · ")
 }
 
-private fun weatherSummary(sh: ShotInputs, st: AppSettings): String {
+private fun weatherSummary(sh: ShotInputs, st: AppSettings, l: com.longrange.dragcurve.model.Load?): String {
     val a = sh.atmosphere
     val temp = Num.trim(Units.toDisplay(Quantity.TEMPERATURE, a.temperatureF, st), 0) + " " + Units.label(Quantity.TEMPERATURE, st)
     val da = Num.trim(Units.toDisplay(Quantity.ALTITUDE, DensityAltitude.of(a), st), 0) + " " + Units.label(Quantity.ALTITUDE, st)
-    return if (st.useDensityAltitude) "$temp · density altitude $da"
+    val air = if (st.useDensityAltitude) "$temp · density altitude $da"
     else temp + " · " + Num.trim(Units.toDisplay(Quantity.PRESSURE, a.pressureInHg, st), 2) + " " + Units.label(Quantity.PRESSURE, st) +
         " · " + Num.trim(a.humidityPct, 0) + "% humidity"
+    val ammo = sh.ammoTempF?.let { " · ammo " + AmmoTempText.temp(it, st) } ?: ""
+    val mv = if (l != null && AmmoTempText.dependsOnTemperature(l))
+        " · " + Num.trim(Units.toDisplay(Quantity.VELOCITY, Engine.muzzleVelocity(l, sh.ammoTemperatureF), st), 0) + " " + Units.label(Quantity.VELOCITY, st)
+    else ""
+    return air + ammo + mv
 }
 
 private fun fineSummary(sh: ShotInputs): String {
@@ -256,7 +262,7 @@ fun CalculatorScreen(route: Route) {
             }
         }
 
-        Fold("weather", "Weather", weatherSummary(sh, st)) {
+        Fold("weather", "Weather", weatherSummary(sh, st, sel.load)) {
             if (st.useDensityAltitude) {
                 NumberRow("Density altitude", Quantity.ALTITUDE, DensityAltitude.of(sh.atmosphere), { v ->
                     if (v != null && v > -5000 && v < 30000) update { copy(atmosphere = DensityAltitude.atmosphere(v, atmosphere.temperatureF)) }
@@ -282,6 +288,13 @@ fun CalculatorScreen(route: Route) {
                 })
                 ValueRow("Density altitude", Num.trim(Units.toDisplay(Quantity.ALTITUDE, DensityAltitude.of(sh.atmosphere), st), 0) + " " +
                     Units.label(Quantity.ALTITUDE, st), sub = "Worked out from the values above")
+            }
+            NumberRow("Ammo temperature", Quantity.TEMPERATURE, sh.ammoTempF, { v ->
+                if (v == null) update { copy(ammoTempF = null) }
+                else if (v > -80 && v < 160) update { copy(ammoTempF = v) }
+            }, signed = true, hint = "air", sub = "Optional, if it differs from the air. Blank = air")
+            sel.load?.let { l ->
+                ValueRow("Muzzle velocity", AmmoTempText.speed(l, sh, st).replace(" (ammo)", "").replace(" (air)", ""), sub = AmmoTempText.source(l))
             }
         }
 
@@ -321,7 +334,7 @@ private fun Fold(key: String, title: String, summary: String, content: @Composab
 private fun StabilityRow(sel: Selected, sh: ShotInputs) {
     val r = sel.rifle; val l = sel.load; val b = sel.bullet
     val sg = if (r == null || l == null || b == null) null
-        else runCatching { Engine.stability(b, r, Engine.muzzleVelocity(l, sh.atmosphere.temperatureF), sh.atmosphere) }.getOrNull()?.takeIf { !it.isNaN() }
+        else runCatching { Engine.stability(b, r, Engine.muzzleVelocity(l, sh.ammoTemperatureF), sh.atmosphere) }.getOrNull()?.takeIf { !it.isNaN() }
     val note = when { sg == null -> ""; sg < 1.0 -> "  not stable"; sg < 1.4 -> "  borderline"; else -> "" }
     ValueRow("Bullet stability (Sg)", sg?.let { Num.fixed(it, 2) + note } ?: "—", color = if (note.isNotEmpty()) sky.warn else null,
         sub = "1.4 or more is stable")

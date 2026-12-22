@@ -3,6 +3,7 @@ package com.longrange.dragcurve.web.screens.gear
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,6 +25,10 @@ import com.longrange.dragcurve.ui.calc.LoadFlags
 import com.longrange.dragcurve.ui.calc.Num
 import com.longrange.dragcurve.ui.calc.Quantity
 import com.longrange.dragcurve.ui.calc.RecipeText
+import com.longrange.dragcurve.ui.calc.TempDraft
+import com.longrange.dragcurve.ui.calc.TempRows
+import com.longrange.dragcurve.engine.TempSpeeds
+import com.longrange.dragcurve.web.OutlineButton
 import com.longrange.dragcurve.web.AppState
 import com.longrange.dragcurve.web.ChoiceRow
 import com.longrange.dragcurve.web.CustomRow
@@ -44,6 +49,9 @@ import kotlinx.coroutines.delay
 
 private fun newBullet(id: String) = Bullet(id = id, name = "", diameterIn = 0.308, weightGr = 175.0, dragModel = DragModel.G7)
 
+/** One extra temperature row, with a key that keeps its text boxes in place when another row is removed. */
+private class TempItem(val key: Int, val d: TempDraft)
+
 private class LoadDraft(val isNew: Boolean, load: Load, bullet: Bullet, src: DragSource, editModel: DragModel, rows: List<BcRow>, bulletIsNew: Boolean) {
     var load by mutableStateOf(load)
     var bullet by mutableStateOf(bullet)
@@ -52,9 +60,17 @@ private class LoadDraft(val isNew: Boolean, load: Load, bullet: Bullet, src: Dra
     val rows = mutableStateListOf<BcRow>().apply { addAll(rows) }
     var bulletIsNew by mutableStateOf(bulletIsNew)
     var recipeOpen by mutableStateOf(load.recipe != null)
+    private var nextKey = 0
+    val temps = mutableStateListOf<TempItem>().apply { addAll(TempRows.drafts(load.tempSpeeds).map { TempItem(nextKey++, it) }) }
     var initial: Any = snapshot()
 
-    fun snapshot(): Any = listOf(load, bullet, src, editModel, BcRows.values(rows))
+    fun snapshot(): Any = listOf(load, bullet, src, editModel, BcRows.values(rows), temps.map { it.d })
+
+    fun addTemp() { temps.add(TempItem(nextKey++, TempDraft())) }
+    fun setTemp(item: TempItem, f: TempDraft.() -> TempDraft) {
+        val i = temps.indexOfFirst { it.key == item.key }
+        if (i >= 0) temps[i] = TempItem(item.key, temps[i].d.copy().f())
+    }
 
     val isLibrary get() = bullet.source == "library"
 
@@ -171,6 +187,10 @@ fun LoadEditScreen(route: Route) {
             finalRows = r
         }
         if (st.src == DragSource.CURVE && bul.dragCurve.size < 2) return AppState.alert("Drag", "This bullet has no measured drag curve.")
+        val (tempRows, tempErr) = TempRows.finish(st.temps.map { it.d })
+        if (tempRows == null) return AppState.alert("Ammo temperature", tempErr ?: "Check the temperature rows.")
+        out = out.copy(tempSpeeds = tempRows)
+        TempSpeeds.problem(out)?.let { return AppState.alert("Ammo temperature", it) }
 
         if (!st.isLibrary) {
             if (st.src == DragSource.BULLET) bul = bul.copy(dragModel = st.editModel, bcPoints = finalRows)
@@ -310,14 +330,20 @@ fun LoadEditScreen(route: Route) {
             }
         }
 
-        Header("Powder temperature (optional)")
+        Header("Ammo temperature (optional)")
         Group {
             NumberRow("Powder Temperature", Quantity.TEMPERATURE, l.powderTempF, { v -> if (v != null) st.load = st.load.copy(powderTempF = v) },
-                first = true, signed = true)
-            NumberRow("Speed change per degree", Quantity.VEL_PER_DEG, l.velocityPerDegFps.takeIf { it != 0.0 },
+                first = true, signed = true, sub = "The ammo's temperature when the muzzle velocity above was measured")
+            if (st.temps.isEmpty()) NumberRow("Speed change per degree", Quantity.VEL_PER_DEG, l.velocityPerDegFps.takeIf { it != 0.0 },
                 { v -> st.load = st.load.copy(velocityPerDegFps = v ?: 0.0) }, signed = true, hint = "0")
         }
-        Note("Optional. Your ammo's powder temperature when the muzzle velocity was measured, and the change in velocity (+/−) per degree.")
+        TempRowsSection(st)
+        Note(if (st.temps.isEmpty())
+            "Optional. Either enter the change in speed (+/−) per degree, or add the speeds you measured at other temperatures."
+        else "Skyward goes in a straight line from one temperature to the next, so add more temperatures wherever you want more detail. " +
+            "Colder or hotter than all your rows, it carries on the trend from your coldest to your hottest. The speed change per degree isn't used.\n\n" +
+            "Zero Height and Offset are optional: where the bullets hit at the zero distance when shooting at that temperature. " +
+            "Leave them blank to use the main zero below.")
 
         Header("Zero (sight-in)")
         if (!l.zeroConfirmed) Note("Zero not confirmed. Empirical Precision does not record a zero, so this is the usual 100 yd with no offset. Check it against how the firearm is sighted in, then tap Save.")
@@ -351,6 +377,28 @@ fun LoadEditScreen(route: Route) {
 
 const val BC_HINT = "Enter the ballistic coefficient (BC) from the bullet box. If the maker lists several BCs, add a row for each with the lowest " +
     "speed it applies to. One row must have a lowest speed of 0."
+
+/** One card per extra temperature: its speed, and where the zero hit at that temperature (optional). */
+@Composable
+private fun TempRowsSection(st: LoadDraft) {
+    st.temps.forEach { item ->
+        key(item.key) {
+            val d = item.d
+            Group {
+                NumberRow("Temperature", Quantity.TEMPERATURE, d.tempF, { v -> st.setTemp(item) { copy(tempF = v) } }, first = true, signed = true, hint = "needed")
+                NumberRow("Muzzle Velocity", Quantity.VELOCITY, d.mvFps, { v -> st.setTemp(item) { copy(mvFps = v) } }, hint = "needed",
+                    sub = "Measured at this temperature")
+                NumberRow("Zero Height", Quantity.LENGTH, d.zeroHeightIn, { v -> st.setTemp(item) { copy(zeroHeightIn = v) } }, signed = true, hint = "optional",
+                    sub = "+ impact above aim at the zero, at this temperature")
+                NumberRow("Zero Offset", Quantity.LENGTH, d.zeroOffsetIn, { v -> st.setTemp(item) { copy(zeroOffsetIn = v) } }, signed = true, hint = "optional",
+                    sub = "+ impact right of aim at the zero, at this temperature")
+                NavRow("Remove this temperature") { st.temps.removeAll { it.key == item.key } }
+            }
+        }
+    }
+    OutlineButton(if (st.temps.isEmpty()) "Add a speed at another temperature" else "Add another temperature",
+        enabled = st.temps.size < TempSpeeds.MAX_ROWS) { st.addTemp() }
+}
 
 @Composable
 private fun TnfRow(st: LoadDraft) {
