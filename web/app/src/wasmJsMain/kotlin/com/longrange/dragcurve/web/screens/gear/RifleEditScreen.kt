@@ -30,10 +30,11 @@ private class RifleDraft(val isNew: Boolean, start: Rifle) {
 private val UNITS = listOf(AngleUnit.MIL, AngleUnit.MOA, AngleUnit.IPHY)
 private val UNIT_NAMES = listOf("MIL", "MOA", "IPHY (in per 100 yd)")
 
-private fun defaultClick(u: AngleUnit, cur: Double): Double = when (u) {
-    AngleUnit.MIL -> if (cur in listOf(0.25, 0.125, 0.5)) 0.1 else cur
-    AngleUnit.MOA, AngleUnit.IPHY -> if (cur in listOf(0.1, 0.05)) 0.25 else cur
-}
+private fun defaultClick(u: AngleUnit): Double = if (u == AngleUnit.MIL) 0.1 else 0.25
+
+/** A click value is a property of the scope: only the untouched default follows a change of unit. */
+private fun switchedClick(from: AngleUnit, to: AngleUnit, cur: Double): Double =
+    if (cur == defaultClick(from)) defaultClick(to) else cur
 
 @Composable
 fun RifleEditScreen(route: Route) {
@@ -85,13 +86,13 @@ fun RifleEditScreen(route: Route) {
         Group {
             ChoiceRow("Elevation Unit", UNIT_NAMES, UNITS.indexOf(r.elevationUnit), { i ->
                 val u = UNITS[i]
-                set { copy(elevationUnit = u, elevationClick = defaultClick(u, elevationClick)) }
+                set { copy(elevationUnit = u, elevationClick = switchedClick(elevationUnit, u, elevationClick)) }
             }, first = true)
             NumberRow("Elevation Click", Quantity.PLAIN, r.elevationClick, { v -> if (v != null && v > 0) set { copy(elevationClick = v) } },
                 decimals = 4, sub = "turret value per click, e.g. 0.1 MIL, 0.25 MOA")
             ChoiceRow("Windage Unit", UNIT_NAMES, UNITS.indexOf(r.windageUnit), { i ->
                 val u = UNITS[i]
-                set { copy(windageUnit = u, windageClick = defaultClick(u, windageClick)) }
+                set { copy(windageUnit = u, windageClick = switchedClick(windageUnit, u, windageClick)) }
             })
             NumberRow("Windage Click", Quantity.PLAIN, r.windageClick, { v -> if (v != null && v > 0) set { copy(windageClick = v) } }, decimals = 4)
         }
