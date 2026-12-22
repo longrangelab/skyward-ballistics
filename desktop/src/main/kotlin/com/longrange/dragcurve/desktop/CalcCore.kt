@@ -81,9 +81,13 @@ object CalcCore {
         return CalcResult(sol, row, elevation(row, rifle, s), windage(row, rifle, s))
     }
 
-    fun tableRows(sol: Solution, s: AppSettings): List<Row> {
+    /** The table's steps, plus [keepYd] (your distance and the zero) wherever they fall, so they can be highlighted. */
+    fun tableRows(sol: Solution, s: AppSettings, keepYd: List<Double> = emptyList()): List<Row> {
         val (step, max) = tableRange(s)
-        return sol.rows.filter { r -> r.rangeYd > 0 && r.rangeYd <= max + 1e-6 && abs(r.rangeYd / step - Math.rint(r.rangeYd / step)) < 1e-6 }
+        return sol.rows.filter { r ->
+            r.rangeYd > 0 && (keepYd.any { abs(r.rangeYd - it) < 0.5 } ||
+                r.rangeYd <= max + 1e-6 && abs(r.rangeYd / step - Math.rint(r.rangeYd / step)) < 1e-6)
+        }
     }
 
     fun withDistanceUnit(s: AppSettings, unit: String): AppSettings {

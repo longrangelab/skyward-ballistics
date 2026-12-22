@@ -276,17 +276,21 @@ object CaptureConvert {
     fun match(p: CapturedProfile, pool: List<Bullet>): Bullet? {
         val dia = p.diameterIn ?: return null
         val wt = p.weightGr ?: return null
-        val maker = p.bulletMaker.lowercase()
-        if (maker.isEmpty()) return null
+        val maker = p.bulletMaker.lowercase().trim()
+        val named = tokens(p.bulletName)
+        // The other app shows one "Bullet" line, usually maker then name; with no separate maker, find it in that line.
+        fun makerFits(m: String): Boolean =
+            if (maker.isNotEmpty()) m == maker || (minOf(m.length, maker.length) >= 4 && (m.startsWith(maker) || maker.startsWith(m)))
+            else tokens(m).let { mt -> mt.isNotEmpty() && named.containsAll(mt) }
         val cands = pool.filter { b ->
             abs(b.weightGr - wt) <= 0.5 && abs(b.diameterIn - dia) <= 0.0015 &&
-                b.maker.lowercase().let { m -> m == maker || (minOf(m.length, maker.length) >= 4 && (m.startsWith(maker) || maker.startsWith(m))) } &&
-                (b.dragCurve.size >= 2 || b.bcPoints.isNotEmpty())
+                makerFits(b.maker.lowercase()) && (b.dragCurve.size >= 2 || b.bcPoints.isNotEmpty())
         }
         if (cands.isEmpty()) return null
-        val want = tokens(p.bulletName)
-        if (want.isEmpty()) return cands.singleOrNull()
-        val scored = cands.map { b -> b to (want.intersect(tokens(b.name)).size.toDouble() / want.size) }.sortedByDescending { it.second }
+        fun want(b: Bullet) = if (maker.isNotEmpty()) named else named - tokens(b.maker)
+        if (cands.all { want(it).isEmpty() }) return cands.singleOrNull()
+        val scored = cands.map { b -> val w = want(b); b to (if (w.isEmpty()) 0.0 else w.intersect(tokens(b.name)).size.toDouble() / w.size) }
+            .sortedByDescending { it.second }
         val best = scored[0]
         val second = scored.getOrNull(1)
         if (second != null && second.second == best.second) {

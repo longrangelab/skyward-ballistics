@@ -155,7 +155,7 @@ class BulletEditActivity : CalcActivity() {
         form.foldable("More", { if (b.noseLengthIn != null) "Nose length ${Num.trim(b.noseLengthIn!!, 3)} in" else "Nose length (optional)" },
             moreOpen, { open -> moreOpen = open }) {
             number("Nose length", Quantity.BULLET_LENGTH, b.noseLengthIn, { v -> b = b.copy(noseLengthIn = v?.takeIf { it > 0 }) }, hint = "optional",
-                sub = "Tip to where the bullet reaches full diameter. Only used for aerodynamic jump")
+                sub = "Tip to where the bullet reaches full diameter. Kept for reference; the calculation doesn't use it")
         }
         val hasCurve = b.dragCurve.size >= 2
         val models = if (hasCurve) listOf(DragModel.CUSTOM, DragModel.G1, DragModel.G7) else listOf(DragModel.G1, DragModel.G7)

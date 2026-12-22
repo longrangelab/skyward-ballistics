@@ -179,7 +179,7 @@ object BcSelection {
 
     fun validate(rows: List<BcPoint>): String? {
         if (rows.isEmpty()) return "Enter at least one ballistic coefficient."
-        if (rows.any { it.bc <= 0 || it.bc > 2.0 }) return "Each BC must be between 0 and 2."
+        if (rows.any { it.bc < BulletBook.MIN_BC || it.bc > BulletBook.MAX_BC }) return "Each BC must be between 0.05 and 1.5."
         if (rows.any { it.minVelFps < 0 }) return "Min velocities can't be negative."
         if (rows.none { it.minVelFps == 0.0 }) return "One BC must have a min velocity of 0."
         if (rows.map { it.minVelFps }.toSet().size != rows.size) return "Two BC rows have the same min velocity."
@@ -278,7 +278,9 @@ object BulletBook {
     }
 
     fun copyOf(src: Bullet, newId: String, existingNames: Collection<String>): Bullet =
-        src.copy(id = newId, source = "user", libraryOrder = null, name = copyName(src.name, existingNames), updatedAt = 0)
+        src.copy(id = newId, source = "user", libraryOrder = null, name = copyName(src.name, existingNames), updatedAt = 0,
+            // Your copy is your own bullet: not an older library version, and not Empirical Precision's record any more.
+            replacedBy = "", externalIds = src.externalIds - com.longrange.dragcurve.exchange.Ep.KEY)
 
     const val MIN_DIAMETER_IN = 0.1
     const val MAX_DIAMETER_IN = 1.0

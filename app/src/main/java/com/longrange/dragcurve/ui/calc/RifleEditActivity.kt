@@ -83,14 +83,14 @@ class RifleEditActivity : CalcActivity() {
         form.group {
             choice("Elevation Unit", unitNames, units.indexOf(r.elevationUnit)) { i ->
                 val u = units[i]
-                draft = draft.copy(elevationUnit = u, elevationClick = defaultClick(u, draft.elevationClick))
+                draft = draft.copy(elevationUnit = u, elevationClick = switchedClick(draft.elevationUnit, u, draft.elevationClick))
                 elevClickRow?.set(draft.elevationClick)
             }
             elevClickRow = number("Elevation Click", Quantity.PLAIN, r.elevationClick, { v -> if (v != null && v > 0) draft = draft.copy(elevationClick = v) },
                 decimals = 4, sub = "turret value per click, e.g. 0.1 MIL, 0.25 MOA")
             choice("Windage Unit", unitNames, units.indexOf(r.windageUnit)) { i ->
                 val u = units[i]
-                draft = draft.copy(windageUnit = u, windageClick = defaultClick(u, draft.windageClick))
+                draft = draft.copy(windageUnit = u, windageClick = switchedClick(draft.windageUnit, u, draft.windageClick))
                 windClickRow?.set(draft.windageClick)
             }
             windClickRow = number("Windage Click", Quantity.PLAIN, r.windageClick, { v -> if (v != null && v > 0) draft = draft.copy(windageClick = v) },
@@ -129,10 +129,11 @@ class RifleEditActivity : CalcActivity() {
         scroll.post { scroll.scrollTo(0, y) }
     }
 
-    private fun defaultClick(u: AngleUnit, cur: Double): Double = when (u) {
-        AngleUnit.MIL -> if (cur in listOf(0.25, 0.125, 0.5)) 0.1 else cur
-        AngleUnit.MOA, AngleUnit.IPHY -> if (cur in listOf(0.1, 0.05)) 0.25 else cur
-    }
+    private fun defaultClick(u: AngleUnit): Double = if (u == AngleUnit.MIL) 0.1 else 0.25
+
+    /** A click value is a property of the scope: only the untouched default follows a change of unit. */
+    private fun switchedClick(from: AngleUnit, to: AngleUnit, cur: Double): Double =
+        if (cur == defaultClick(from)) defaultClick(to) else cur
 
     private fun save() {
         currentFocus?.let { Form.hideKeyboard(it) }
