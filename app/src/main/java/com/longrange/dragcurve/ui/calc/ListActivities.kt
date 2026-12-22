@@ -144,7 +144,7 @@ class LoadsActivity : CalcListActivity() {
         rifleId = intent.getStringExtra(EXTRA_RIFLE) ?: run { finish(); return }
         val rifleName = store.rifles().firstOrNull { it.id == rifleId }?.name ?: ""
         setupList("${getString(R.string.calc_ammo)} — $rifleName",
-            listOf(getString(R.string.calc_edit), getString(R.string.calc_duplicate), getString(R.string.calc_delete)),
+            listOf(getString(R.string.calc_edit), getString(R.string.calc_duplicate), AmmoCopyUi.MENU_TITLE, getString(R.string.calc_delete)),
             onClick = { item ->
                 if (pick) {
                     store.saveSelection(rifleId, item.id)
@@ -160,7 +160,8 @@ class LoadsActivity : CalcListActivity() {
                         store.saveLoad(copy)
                         refresh()
                     }
-                    2 -> UndoDelete.deleteAmmo(this, store, item.id, snackAnchor) { refresh() }
+                    2 -> store.loads(rifleId).firstOrNull { it.id == item.id }?.let { l -> AmmoCopyUi.start(this, store, l) { refresh() } }
+                    3 -> UndoDelete.deleteAmmo(this, store, item.id, snackAnchor) { refresh() }
                 }
             })
         fab.text = getString(R.string.calc_add_ammo)

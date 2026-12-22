@@ -279,6 +279,7 @@ object JsonCodec {
         .put("spinDrift", s.spinDrift)
         .put("aeroJump", s.aeroJump)
         .put("spinDriftModel", s.spinDriftModel.name)
+        .put("localGravity", s.localGravity)
 
     fun shotInputs(o: JSONObject): ShotInputs {
         val d = ShotInputs()
@@ -297,6 +298,7 @@ object JsonCodec {
             spinDrift = o.optB("spinDrift", d.spinDrift),
             aeroJump = o.optB("aeroJump", d.aeroJump),
             spinDriftModel = o.optEnum("spinDriftModel", d.spinDriftModel),
+            localGravity = o.optB("localGravity", d.localGravity),
         )
     }
 

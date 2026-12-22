@@ -54,9 +54,9 @@ object ComponentLibraryUi {
         var downloading = false
         MaterialAlertDialogBuilder(a).setTitle("Download the component library?")
             .setMessage("A free library from Empirical Precision, to get you started:\n\n" +
-                "•  about 1,100 bullets with their G7 BCs, some with measured drag curves\n" +
+                "•  about 2,200 bullets with their G7 BCs, some with measured drag curves\n" +
                 "•  powders, primers, case makers and cartridge names for your reloading recipes\n\n" +
-                "It is about 1 MB, downloaded from empiricalprecision.com. Nothing about you is sent. " +
+                "It is about 2 MB, downloaded from db.empiricalprecision.com. Nothing about you is sent. " +
                 "Skyward then checks for a newer copy about once a week; ammo you have set up never changes without you.\n\n" +
                 "You can download it later, turn updates off or remove it under More → Libraries.")
             .setPositiveButton("Download") { _, _ ->

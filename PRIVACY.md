@@ -34,7 +34,7 @@ Each of these is off until you turn it on or use it.
   connects only to that address (https only).
 - **Component library.** If you choose to download it (Skyward offers it once on first start, and
   under More → Libraries), Skyward downloads Empirical Precision's public component list from
-  empiricalprecision.com over https. While "Update automatically" is on, Skyward checks that same
+  db.empiricalprecision.com over https. While "Update automatically" is on, Skyward checks that same
   address about once a week and downloads it again only when it has changed. These are plain
   downloads: nothing about you or your data is sent with them. You can turn updates off or
   remove the library at any time.

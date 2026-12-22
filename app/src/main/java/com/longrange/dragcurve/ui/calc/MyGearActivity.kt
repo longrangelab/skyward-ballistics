@@ -143,6 +143,7 @@ class MyGearActivity : CalcActivity() {
                     getString(R.string.calc_duplicate) to {
                         store.saveLoad(l.copy(id = newId("load"), name = l.name + " copy", externalRef = null)); render()
                     },
+                    AmmoCopyUi.MENU_TITLE to { AmmoCopyUi.start(this, store, l) { render() } },
                     getString(R.string.calc_delete) to { UndoDelete.deleteAmmo(this, store, l.id, tabBar) { render() } },
                 )))
         }

@@ -125,12 +125,12 @@ class Drag(
         return rows.last().bc
     }
 
-    fun k(rho: Double, airSpeed: Double, groundSpeed: Double, sos: Double): Double {
+    fun k(rho: Double, airSpeed: Double, sos: Double): Double {
         val mach = airSpeed / sos
         return scale * when (model) {
             DragModel.CUSTOM -> 0.5 * rho * DragTables.lookup(curveT, mach) * aOverM * airSpeed
             DragModel.G1, DragModel.G7 -> {
-                val bc = bcAt(groundSpeed / FT) * LB_IN2_TO_KG_M2
+                val bc = bcAt(airSpeed / FT) * LB_IN2_TO_KG_M2
                 val cd = DragTables.lookup(if (model == DragModel.G1) DragTables.G1 else DragTables.G7, mach)
                 rho * cd * PI / 8.0 / bc * airSpeed
             }
@@ -223,13 +223,12 @@ object Engine {
         mvShiftFps: Double = 0.0,
         bcFactor: Double = 1.0,
     ): Solution {
-        val zeroDrag = Drag.of(bullet, load, shot.atmosphere.temperatureF)
-        val drag = if (bcFactor == 1.0) zeroDrag
-            else Drag.of(bullet, load.copy(dragScaleFactor = load.dragScaleFactor / bcFactor), shot.atmosphere.temperatureF)
-        val mv = muzzleVelocity(load, shot.atmosphere.temperatureF) + mvShiftFps
         val zeroAtmo = load.zeroAtmosphere ?: shot.atmosphere
+        val zeroDrag = Drag.of(bullet, load, zeroAtmo.temperatureF)
+        val drag = Drag.of(bullet, load.copy(dragScaleFactor = load.dragScaleFactor / bcFactor), shot.atmosphere.temperatureF)
+        val mv = muzzleVelocity(load, shot.atmosphere.temperatureF) + mvShiftFps
         val mvZero = muzzleVelocity(load, zeroAtmo.temperatureF)
-        val zero = zeroAngles(rifle, load, zeroDrag, mvZero, zeroAtmo, gravityFor(shot))
+        val zero = zeroAngles(rifle, load, zeroDrag, mvZero, zeroAtmo, gravityFor(shot, zeroAtmo.altitudeFt))
 
         val ranges = buildList {
             var r = 0.0
@@ -273,9 +272,11 @@ object Engine {
             val ajIn = if (r > 0) ajMil / 1000.0 * rangeM / INCH else 0.0
             var pathIn = p.perp / INCH + ajIn
             var windIn = p.z / INCH + sd
+            var cantWindIn = 0.0
             if (cant != 0.0 && r > 0) {
                 val rise = -pathIn
-                windIn += rise * sin(cant)
+                cantWindIn = rise * sin(cant)
+                windIn += cantWindIn
                 pathIn -= rise * (1 - cos(cant))
             }
             val toMil = { inches: Double -> if (r > 0) atan2(inches * INCH, rangeM) * 1000.0 else 0.0 }
@@ -287,7 +288,7 @@ object Engine {
                 comeUpMil = -toMil(pathIn),
                 windageIn = windIn,
                 windageMil = -toMil(windIn),
-                windage2Mil = second?.let { -toMil(it[i].z / INCH + sd) },
+                windage2Mil = second?.let { -toMil(it[i].z / INCH + sd + cantWindIn) },
                 windDriftIn = (p.z - c.z) / INCH,
                 spinDriftIn = sd,
                 aeroJumpMil = if (r > 0) ajMil else 0.0,
@@ -324,8 +325,8 @@ object Engine {
 
     private data class Zero(val elevRad: Double, val windRad: Double)
 
-    fun gravityFor(shot: ShotInputs): Double =
-        if (shot.localGravity) localGravity(shot.latitudeDeg, shot.atmosphere.altitudeFt) else G0
+    fun gravityFor(shot: ShotInputs, altitudeFt: Double = shot.atmosphere.altitudeFt): Double =
+        if (shot.localGravity) localGravity(shot.latitudeDeg, altitudeFt) else G0
 
     private fun zeroAngles(rifle: Rifle, load: Load, drag: Drag, mv: Double, atmo: Atmosphere, g: Double): Zero {
         val air = Air(atmo)
@@ -421,8 +422,7 @@ object Engine {
                       omega: DoubleArray?, d: DoubleArray, g: Double) {
         val rvx = s[3] - wind[0]; val rvy = s[4] - wind[1]; val rvz = s[5] - wind[2]
         val air = sqrt(rvx * rvx + rvy * rvy + rvz * rvz)
-        val ground = sqrt(s[3] * s[3] + s[4] * s[4] + s[5] * s[5])
-        val k = drag.k(rho, air, ground, sos)
+        val k = drag.k(rho, air, sos)
         var ax = -k * rvx; var ay = -k * rvy - g; var az = -k * rvz
         if (omega != null) {
             ax += -2 * (omega[1] * s[5] - omega[2] * s[4])
