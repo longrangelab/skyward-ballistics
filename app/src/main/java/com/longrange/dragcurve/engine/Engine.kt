@@ -191,6 +191,10 @@ fun clicks(mil: Double, unit: AngleUnit, click: Double, correction: Double): Dou
     milTo(unit, mil) * correction / click
 
 object Engine {
+    /** Below this the solver can't find a zero; a muzzle velocity this low is a data entry problem. */
+    const val MIN_MV_FPS = 300.0
+    private const val CROSSING_STEP_YD = 10.0
+
     var dt = 0.0005
 
     fun muzzleVelocity(load: Load, tempF: Double): Double =
@@ -228,6 +232,11 @@ object Engine {
         val drag = Drag.of(bullet, load.copy(dragScaleFactor = load.dragScaleFactor / bcFactor), shot.atmosphere.temperatureF)
         val mv = muzzleVelocity(load, shot.atmosphere.temperatureF) + mvShiftFps
         val mvZero = muzzleVelocity(load, zeroAtmo.temperatureF)
+        if (mv < MIN_MV_FPS || mvZero < MIN_MV_FPS) {
+            val (v, tF) = if (mv < MIN_MV_FPS) mv to shot.atmosphere.temperatureF else mvZero to zeroAtmo.temperatureF
+            throw IllegalArgumentException("Ammo '${load.name}' works out to a muzzle velocity of ${Math.round(v)} fps at " +
+                "${Math.round(tF)} °F. Check its speed change per degree and powder temperature.")
+        }
         val zero = zeroAngles(rifle, load, zeroDrag, mvZero, zeroAtmo, gravityFor(shot, zeroAtmo.altitudeFt))
 
         val ranges = buildList {
@@ -235,17 +244,26 @@ object Engine {
             while (r <= maxRangeYd + 1e-9) { add(r); r += stepYd }
             addAll(extraRangesYd.filter { it >= 0.0 })
         }.distinct().sorted()
+        // Every flight is also sampled on a fine grid (for the Mach crossings) and at the zero range
+        // (for the spin drift the zero already took out); rows use only the ranges asked for.
+        val samples = buildList {
+            addAll(ranges)
+            var r = 0.0
+            while (r <= maxRangeYd + 1e-9) { add(r); r += CROSSING_STEP_YD }
+            if (load.zeroRangeYd > 0) add(load.zeroRangeYd)
+        }.distinct().sorted()
+        fun at(r: Double): Int = samples.binarySearch(r).also { check(it >= 0) }
 
         val air = Air(shot.atmosphere)
         val look = Math.toRadians(shot.lookAngleDeg)
         val wa = Math.toRadians(shot.windAngleDeg)
         fun windVec(mph: Double) = doubleArrayOf(-mph * MPH * cos(wa), 0.0, -mph * MPH * sin(wa))
-        val main = fly(drag, mv, rifle, air, zero.elevRad + look, zero.windRad, windVec(shot.windSpeed1Mph), shot, ranges, look)
+        val main = fly(drag, mv, rifle, air, zero.elevRad + look, zero.windRad, windVec(shot.windSpeed1Mph), shot, samples, look)
         val second = if (shot.windSpeed2Mph != 0.0)
-            fly(drag, mv, rifle, air, zero.elevRad + look, zero.windRad, windVec(shot.windSpeed2Mph), shot, ranges, look)
+            fly(drag, mv, rifle, air, zero.elevRad + look, zero.windRad, windVec(shot.windSpeed2Mph), shot, samples, look)
         else null
         val calm = if (shot.windSpeed1Mph != 0.0)
-            fly(drag, mv, rifle, air, zero.elevRad + look, zero.windRad, doubleArrayOf(0.0, 0.0, 0.0), shot, ranges, look)
+            fly(drag, mv, rifle, air, zero.elevRad + look, zero.windRad, doubleArrayOf(0.0, 0.0, 0.0), shot, samples, look)
         else main
 
         val sg0 = stability(bullet, rifle, mv, shot.atmosphere)
@@ -254,21 +272,22 @@ object Engine {
         val lCal = (bullet.lengthIn ?: estimateLength(bullet)) / bullet.diameterIn
         val ajMoaPerMph = 0.01 * sg0 - 0.0024 * lCal + 0.032
         val ajMil = if (shot.aeroJump) crossMph * twistSign * ajMoaPerMph / MOA_PER_MIL else 0.0
-        val litz = { t: Double -> 1.25 * (sg0 + 1.2) * t.pow(1.83) }
-        val zeroSpinIn = if (shot.spinDrift && shot.spinDriftModel == SpinDriftModel.LITZ && load.zeroRangeYd > 0)
-            litz(fly(drag, mv, rifle, air, zero.elevRad + look, zero.windRad, doubleArrayOf(0.0, 0.0, 0.0), shot,
-                listOf(load.zeroRangeYd), look)[0].t) else 0.0
+        val spin = { t: Double -> when (shot.spinDriftModel) {
+            SpinDriftModel.MEASURED -> 2.184 * sg0.pow(0.537) * t.pow(1.920)
+            SpinDriftModel.LITZ -> 1.25 * (sg0 + 1.2) * t.pow(1.83)
+        } }
+        // The rifle was zeroed with the spin drift up to the zero range already in its windage.
+        val zeroSpinIn = if (shot.spinDrift && load.zeroRangeYd > 0) spin(calm[at(load.zeroRangeYd)].t) else 0.0
         val cant = Math.toRadians(shot.cantDeg)
 
-        val rows = ranges.mapIndexed { i, r ->
+        val rows = ranges.map { r ->
+            val i = at(r)
             val p = main[i]; val c = calm[i]
             val rangeM = r * YD
             val v = p.speed
-            val sgHere = sg0 * (v / (mv * FT)).pow(-1.198)
-            val sd = if (!shot.spinDrift || r <= 0) 0.0 else twistSign * when (shot.spinDriftModel) {
-                SpinDriftModel.MEASURED -> 2.184 * sg0.pow(0.537) * p.t.pow(1.920)
-                SpinDriftModel.LITZ -> litz(p.t) - zeroSpinIn * r / load.zeroRangeYd
-            }
+            val sgHere = sg0 * (p.airSpeed / (mv * FT)).pow(-1.198)
+            val sd = if (!shot.spinDrift || r <= 0) 0.0
+                else twistSign * (spin(p.t) - if (load.zeroRangeYd > 0) zeroSpinIn * r / load.zeroRangeYd else 0.0)
             val ajIn = if (r > 0) ajMil / 1000.0 * rangeM / INCH else 0.0
             var pathIn = p.perp / INCH + ajIn
             var windIn = p.z / INCH + sd
@@ -296,7 +315,7 @@ object Engine {
                 coriolisHorizIn = if (shot.coriolis) (p.z - p.zNoCoriolis) / INCH else 0.0,
                 leadMil = toMil(leadIn),
                 velocityFps = v / FT,
-                mach = v / air.speedOfSound,
+                mach = p.airSpeed / air.speedOfSound,
                 energyFtLb = 0.5 * bullet.weightGr * GRAIN * v * v / 1.3558179483,
                 tofS = p.t,
                 stability = sgHere,
@@ -307,20 +326,22 @@ object Engine {
             muzzleVelocityFps = mv,
             zeroAngleMil = zero.elevRad * 1000,
             stabilityMuzzle = sg0,
-            transonicYd = crossing(rows, 1.2),
-            subsonicYd = crossing(rows, 1.0),
+            transonicYd = crossing(samples, main, air.speedOfSound, 1.2),
+            subsonicYd = crossing(samples, main, air.speedOfSound, 1.0),
         )
     }
 
-    private fun crossing(rows: List<Row>, mach: Double): Double? {
-        for (i in 0 until rows.size - 1) {
-            val a = rows[i]; val b = rows[i + 1]
-            if (a.mach >= mach && b.mach < mach) return a.rangeYd + (a.mach - mach) / (a.mach - b.mach) * (b.rangeYd - a.rangeYd)
+    /** Where the bullet's speed through the air drops below [mach], from the fine samples of the flight. */
+    private fun crossing(rangesYd: List<Double>, pts: List<Point>, sos: Double, mach: Double): Double? {
+        for (i in 0 until rangesYd.size - 1) {
+            val a = pts[i].airSpeed / sos; val b = pts[i + 1].airSpeed / sos
+            if (a >= mach && b < mach) return rangesYd[i] + (a - mach) / (a - b) * (rangesYd[i + 1] - rangesYd[i])
         }
         return null
     }
 
-    private class Point(val t: Double, val perp: Double, val z: Double, val speed: Double,
+    /** [speed] is over the ground (what reaches the target); [airSpeed] is through the air (Mach, stability). */
+    private class Point(val t: Double, val perp: Double, val z: Double, val speed: Double, val airSpeed: Double,
                         val perpNoCoriolis: Double, val zNoCoriolis: Double)
 
     private data class Zero(val elevRad: Double, val windRad: Double)
@@ -362,11 +383,16 @@ object Engine {
         val b = if (cor != null) integrate(drag, mv, rifle.sightHeightIn * INCH, rifle.sightOffsetIn * INCH, air, elevRad, windRad, wind, null, targets, look, gravityFor(shot)) else a
         return targets.indices.map { i ->
             val s = a[i]; val n = b[i]
-            Point(s[6], perp(s, look), s[2], speed(s), perp(n, look), n[2])
+            Point(s[6], perp(s, look), s[2], speed(s), airSpeed(s, wind), perp(n, look), n[2])
         }
     }
 
     private fun speed(s: DoubleArray) = sqrt(s[3] * s[3] + s[4] * s[4] + s[5] * s[5])
+
+    private fun airSpeed(s: DoubleArray, w: DoubleArray): Double {
+        val x = s[3] - w[0]; val y = s[4] - w[1]; val z = s[5] - w[2]
+        return sqrt(x * x + y * y + z * z)
+    }
 
     private fun perp(s: DoubleArray, look: Double) = -s[0] * sin(look) + s[1] * cos(look)
 

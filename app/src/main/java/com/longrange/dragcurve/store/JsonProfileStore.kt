@@ -94,7 +94,14 @@ class JsonProfileStore(
     @Synchronized fun tombstones(): List<Tombstone> =
         tombCache ?: readList(TOMBSTONES, "deleted") { JsonCodec.tombstones(it) }.let { prune(it) }.also { tombCache = it }
 
-    @Synchronized override fun importBulletLibrary(libs: Libraries): ImportReport {
+    @Synchronized override fun importBulletLibrary(libs: Libraries): ImportReport = importBulletLibrary(libs, null)
+
+    /**
+     * Ammo using a library bullet keeps the data it was set up with when the bullet gets new data: the old data is kept
+     * as its own bullet and the ammo points at it. During sync only [protectLoads] are kept this way: the ammo whose
+     * local copy wins the merge (the other device has already moved its own ammo, or set it up with the new data).
+     */
+    @Synchronized fun importBulletLibrary(libs: Libraries, protectLoads: Set<String>?): ImportReport {
         if (!isSyncing && libs.bullets.isNotEmpty()) risky("Before importing a bullet library")
         val cur = LinkedHashMap<String, Bullet>()
         libraryBullets().forEach { cur[it.id] = it }
@@ -103,7 +110,8 @@ class JsonProfileStore(
         var added = 0; var updated = 0; var same = 0; var skipped = 0
         val msgs = mutableListOf<String>()
         val touched = HashSet<String>()
-        val used = loads(null).map { it.bulletId }.toSet()
+        val guarded = if (isSyncing) protectLoads.orEmpty() else loads(null).map { it.id }.toSet()
+        val used = loads(null).filter { it.id in guarded }.map { it.bulletId }.toSet()
         val repoint = HashMap<String, String>()
         for (b0 in libs.bullets) {
             val b = b0.copy(source = "library", updatedAt = if (b0.updatedAt == 0L) now else b0.updatedAt)
@@ -113,7 +121,7 @@ class JsonProfileStore(
                 ex == null -> { cur[b.id] = b; added++; touched += b.id }
                 ex.copy(updatedAt = 0) == b.copy(updatedAt = 0) -> same++
                 else -> {
-                    if (!isSyncing && ex.id in used && ex.replacedBy.isEmpty() && b.replacedBy.isEmpty() && !sameDragData(ex, b)) {
+                    if (ex.id in used && ex.replacedBy.isEmpty() && b.replacedBy.isEmpty() && !sameDragData(ex, b)) {
                         var rid = replacedId(ex)
                         while (cur[rid]?.let { sameDragData(it, ex) } == false) rid += "x"
                         cur[rid] = ex.copy(id = rid, replacedBy = ex.id, libraryOrder = null, updatedAt = now)
@@ -125,8 +133,8 @@ class JsonProfileStore(
         }
         if (same > 0) msgs.add(0, "$same library bullet(s) were already up to date.")
         if (repoint.isNotEmpty()) {
-            val n = loads(null).count { it.bulletId in repoint }
-            writeLoads(loads(null).map { l -> repoint[l.bulletId]?.let { l.copy(bulletId = it, updatedAt = now) } ?: l })
+            val n = loads(null).count { it.id in guarded && it.bulletId in repoint }
+            writeLoads(loads(null).map { l -> repoint[l.bulletId]?.takeIf { l.id in guarded }?.let { l.copy(bulletId = it, updatedAt = now) } ?: l })
             msgs += "${repoint.size} bullet(s) that your ammo uses got new data. That ammo ($n) keeps the data it was set up with; " +
                 "open it to see the newer data and switch when you are ready."
         }

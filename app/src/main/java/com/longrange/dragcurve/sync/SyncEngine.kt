@@ -103,7 +103,14 @@ class SyncEngine(
                 rb.updatedAt > ex.updatedAt -> take += rb
             }
         }
-        if (take.isNotEmpty()) msgs += local.importBulletLibrary(Libraries(bullets = take)).messages.filterNot { it.contains("already up to date") }
+        if (take.isNotEmpty()) {
+            // Ammo whose local copy wins the merge below keeps the bullet data it was set up with.
+            val theirs = p.libs.loads.associateBy { it.id }
+            val keep = local.loads(null).filter { l -> theirs[l.id].let { it == null || it.updatedAt <= l.updatedAt } }.map { it.id }.toSet()
+            val rep = if (local is JsonProfileStore) local.importBulletLibrary(Libraries(bullets = take), keep)
+                else local.importBulletLibrary(Libraries(bullets = take))
+            msgs += rep.messages.filterNot { it.contains("already up to date") }
+        }
         val rep = if (local is JsonProfileStore) local.merge(p.libs, p.rifleNameHints, LibraryKind.MASTER) else local.merge(p.libs)
         msgs += rep.messages.filter { m -> NOISE.none { m.contains(it) } }
         local.applyLibraryTombstones(p.libs.deleted)

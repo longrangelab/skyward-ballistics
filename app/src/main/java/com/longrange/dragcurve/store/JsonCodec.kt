@@ -244,7 +244,7 @@ object JsonCodec {
             name = o.reqS("name", "load"),
             bulletId = o.reqS("bulletId", "load"),
             muzzleVelocityFps = o.reqD("muzzleVelocityFps", "load"),
-            dragModelOverride = o.optSN("dragModelOverride")?.let { n -> DragModel.values().firstOrNull { it.name == n } },
+            dragModelOverride = o.optSN("dragModelOverride")?.let { n -> DragModel.values().firstOrNull { it.name.equals(n.trim(), ignoreCase = true) } },
             bcSeason = o.optSN("bcSeason"),
             bcPointsOverride = if (o.has("bcPointsOverride") && !o.isNull("bcPointsOverride")) bcPoints(o.optJSONArray("bcPointsOverride")) else null,
             dragScaleFactor = o.optD("dragScaleFactor", d.dragScaleFactor),

@@ -11,7 +11,7 @@ plugins {
     id("org.jetbrains.compose")
 }
 
-val appVersion = "1.7.2"
+val appVersion = "1.7.3"
 val appName = "Skyward Ballistics"
 
 val sharedSources = listOf(
@@ -42,6 +42,12 @@ kotlin {
             kotlin.include(sharedSources)
             kotlin.include("com/longrange/dragcurve/desktop/**")
             kotlin.include("com/longrange/dragcurve/ui/calc/DesktopShims.kt")
+        }
+        // Tests also cover the profile-import code, which has no Android dependencies but isn't in the desktop app.
+        named("test") {
+            kotlin.srcDir(rootProject.file("app/src/main/java"))
+            kotlin.include("com/longrange/dragcurve/fill/ImportMerge.kt", "com/longrange/dragcurve/fill/ProfileReader.kt",
+                "com/longrange/dragcurve/fill/ScreenCapture.kt", "com/longrange/dragcurve/match/**", "com/longrange/dragcurve/**/*Test.kt")
         }
     }
 }

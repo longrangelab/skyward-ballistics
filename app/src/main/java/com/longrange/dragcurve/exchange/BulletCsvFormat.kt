@@ -23,7 +23,13 @@ object BulletCsvFormat : LibraryFormat, DetailedImport {
         "id", "maker", "name", "caliber", "category", "diameterIn", "weightGr", "lengthIn", "noseLengthIn",
         "dragModel", "bcRows", "dragCurve", "source", "collection",
         "provenanceSource", "provenanceMethod", "provenanceDate", "provenanceLicense", "provenanceUrl", "notes",
+        "bcRowsCold", "bcRowsMild", "bcRowsHot",
     )
+
+    /** Seasonal BC rows, one column per season (the seasons Drag.seasonFor picks from). */
+    private val SEASONS = listOf("cold", "mild", "hot")
+
+    private fun rowsCell(rows: List<BcPoint>?) = rows.orEmpty().joinToString("; ") { num(it.bc) + "@" + num(it.minVelFps) }
 
     override fun export(kind: LibraryKind, libs: Libraries, resolveBullet: (String) -> Bullet?): String {
         if (kind != LibraryKind.BULLETS) throw IllegalArgumentException("The CSV table holds bullets only. Use the Skyward Ballistics library format for firearms and ammo.")
@@ -34,10 +40,10 @@ object BulletCsvFormat : LibraryFormat, DetailedImport {
             val cells = listOf(
                 b.id, b.maker, b.name, b.caliber, b.category, num(b.diameterIn), num(b.weightGr),
                 b.lengthIn?.let { num(it) } ?: "", b.noseLengthIn?.let { num(it) } ?: "", b.dragModel.name,
-                b.bcPoints.joinToString("; ") { num(it.bc) + "@" + num(it.minVelFps) },
+                rowsCell(b.bcPoints),
                 b.dragCurve.joinToString("; ") { num(it.mach) + ":" + num(it.cd) },
                 b.source, b.collection, p?.source ?: "", p?.method ?: "", p?.date ?: "", p?.license ?: "", p?.url ?: "", b.notes,
-            )
+            ) + SEASONS.map { rowsCell(b.seasonalBcPoints[it]) }
             sb.append(cells.joinToString(",") { cell(it) }).append("\r\n")
         }
         return sb.toString()
@@ -88,6 +94,7 @@ object BulletCsvFormat : LibraryFormat, DetailedImport {
         val cPs = col("provenancesource"); val cPm = col("provenancemethod"); val cPd = col("provenancedate")
         val cPl = col("provenancelicense", "license", "licence"); val cPu = col("provenanceurl", "url")
         val cNotes = col("notes", "note", "comments", "comment")
+        val cSeason = SEASONS.associateWith { col("bcrows$it") }
 
         val msgs = mutableListOf<String>()
         val out = ArrayList<Bullet>()
@@ -130,6 +137,7 @@ object BulletCsvFormat : LibraryFormat, DetailedImport {
                 lengthIn = d(cLenIn)?.takeIf { it > 0 } ?: d(cLenMm)?.takeIf { it > 0 }?.let { Ep.round3(it / Ep.MM) },
                 noseLengthIn = d(cNose)?.takeIf { it > 0 },
                 dragModel = model, bcPoints = bcRows, dragCurve = curve,
+                seasonalBcPoints = cSeason.mapValues { (_, c) -> points(s(c), '@').map { BcPoint(it.first, it.second) } }.filterValues { it.isNotEmpty() },
                 caliber = s(cCal), category = s(cCat),
                 source = if (library) "library" else "user",
                 collection = if (library) s(cColl) else "",
