@@ -27,6 +27,7 @@ class LoadEditActivity : CalcActivity() {
     private lateinit var src: DragSource
     private var editModel = DragModel.G7
     private var rows: MutableList<RowDraft> = mutableListOf()
+    private var temps: MutableList<TempDraft> = mutableListOf()
     private var isNew = true
     private var bulletIsNew = false
     private var recipeOpen = false
@@ -61,6 +62,7 @@ class LoadEditActivity : CalcActivity() {
             src = DragSource.valueOf(savedInstanceState.getString("src")!!)
             editModel = DragModel.valueOf(savedInstanceState.getString("model")!!)
             rows = BcRows.decode(savedInstanceState.getString("rows")) ?: mutableListOf()
+            temps = TempRows.decode(savedInstanceState.getString("temps")) ?: mutableListOf()
             bulletIsNew = savedInstanceState.getBoolean("bulletIsNew")
             recipeOpen = savedInstanceState.getBoolean("recipeOpen")
             initial = savedInstanceState.getString("initial")!!
@@ -89,6 +91,7 @@ class LoadEditActivity : CalcActivity() {
                     src = DragSource.BULLET; editModel = DragModel.G7; rows = mutableListOf(RowDraft(null, 0.0))
                 }
             }
+            temps = TempRows.drafts(load.tempSpeeds)
             initial = snapshot()
             recipeOpen = load.recipe != null
         }
@@ -100,7 +103,7 @@ class LoadEditActivity : CalcActivity() {
 
     private fun newBullet(id: String) = Bullet(id = id, name = "", diameterIn = 0.308, weightGr = 175.0, dragModel = DragModel.G7)
 
-    private fun snapshot() = DraftCodec.load(load) + DraftCodec.bullet(bullet) + src.name + editModel.name + BcRows.encode(rows)
+    private fun snapshot() = DraftCodec.load(load) + DraftCodec.bullet(bullet) + src.name + editModel.name + BcRows.encode(rows) + "|" + TempRows.encode(temps)
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
@@ -109,6 +112,7 @@ class LoadEditActivity : CalcActivity() {
         outState.putString("src", src.name)
         outState.putString("model", editModel.name)
         outState.putString("rows", BcRows.encode(rows))
+        outState.putString("temps", TempRows.encode(temps))
         outState.putBoolean("bulletIsNew", bulletIsNew)
         outState.putBoolean("recipeOpen", recipeOpen)
         outState.putString("initial", initial)
@@ -273,13 +277,20 @@ class LoadEditActivity : CalcActivity() {
             }
         }
 
-        form.header("Powder temperature (optional)")
+        form.header("Ammo temperature (optional)")
         form.group {
-            number("Powder Temperature", Quantity.TEMPERATURE, l.powderTempF, { v -> if (v != null) load = load.copy(powderTempF = v) }, signed = true)
-            number("Speed change per degree", Quantity.VEL_PER_DEG, l.velocityPerDegFps.takeIf { it != 0.0 },
+            number("Powder Temperature", Quantity.TEMPERATURE, l.powderTempF, { v -> if (v != null) load = load.copy(powderTempF = v) }, signed = true,
+                sub = "The ammo's temperature when the muzzle velocity above was measured")
+            if (temps.isEmpty()) number("Speed change per degree", Quantity.VEL_PER_DEG, l.velocityPerDegFps.takeIf { it != 0.0 },
                 { v -> load = load.copy(velocityPerDegFps = v ?: 0.0) }, signed = true, hint = "0")
         }
-        form.note("Optional. Your ammo's powder temperature when the muzzle velocity was measured, and the change in velocity (+/−) per degree.")
+        tempRowsSection()
+        form.note(if (temps.isEmpty())
+            "Optional. Either enter the change in speed (+/−) per degree, or add the speeds you measured at other temperatures."
+        else "Skyward goes in a straight line from one temperature to the next, so add more temperatures wherever you want more detail. " +
+            "Colder or hotter than all your rows, it carries on the trend from your coldest to your hottest. The speed change per degree isn't used.\n\n" +
+            "Zero Height and Offset are optional: where the bullets hit at the zero distance when shooting at that temperature. " +
+            "Leave them blank to use the main zero below.")
 
         form.header("Zero (sight-in)")
         if (!l.zeroConfirmed) form.note(
@@ -309,6 +320,36 @@ class LoadEditActivity : CalcActivity() {
         form.group { text(null, l.notes, { load = load.copy(notes = it) }, hint = "Notes", multiline = true) }
         if (EmpiricalHook.isEmpirical(l.externalRef)) form.note("Linked to Empirical Precision. A refresh from the backup may overwrite edits to the name, notes, muzzle velocity and recipe.")
         scroll.post { scroll.scrollTo(0, y) }
+    }
+
+    /** One card per extra temperature: its speed, and where the zero hit at that temperature (optional). */
+    private fun tempRowsSection() {
+        temps.forEachIndexed { i, d ->
+            form.addView(android.view.View(this).apply { minimumHeight = dp(10) })
+            form.group {
+                number("Temperature", Quantity.TEMPERATURE, d.tempF, { v -> d.tempF = v }, signed = true, hint = "needed")
+                number("Muzzle Velocity", Quantity.VELOCITY, d.mvFps, { v -> d.mvFps = v }, hint = "needed",
+                    sub = "Measured at this temperature")
+                number("Zero Height", Quantity.LENGTH, d.zeroHeightIn, { v -> d.zeroHeightIn = v }, signed = true, hint = "optional",
+                    sub = "+ impact above aim at the zero, at this temperature")
+                number("Zero Offset", Quantity.LENGTH, d.zeroOffsetIn, { v -> d.zeroOffsetIn = v }, signed = true, hint = "optional",
+                    sub = "+ impact right of aim at the zero, at this temperature")
+                custom(com.google.android.material.button.MaterialButton(this@LoadEditActivity, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+                    text = "Remove this temperature"
+                    setIconResource(R.drawable.ic_calc_delete)
+                    setOnClickListener { if (i < temps.size) { temps.removeAt(i); render() } }
+                })
+            }
+        }
+        form.addView(android.view.View(this).apply { minimumHeight = dp(10) })
+        form.group {
+            custom(com.google.android.material.button.MaterialButton(this@LoadEditActivity, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+                text = if (temps.isEmpty()) "Add a speed at another temperature" else "Add another temperature"
+                setIconResource(R.drawable.ic_calc_add)
+                isEnabled = temps.size < com.longrange.dragcurve.engine.TempSpeeds.MAX_ROWS
+                setOnClickListener { temps.add(TempDraft()); render() }
+            })
+        }
     }
 
     private fun recipe() = load.recipe ?: Recipe()
@@ -451,6 +492,10 @@ class LoadEditActivity : CalcActivity() {
         if (b.diameterIn < 0.1 || b.diameterIn > 1.0) return alert("Bullet diameter", "Enter the bullet diameter in inches (e.g. 0.264).")
         if (b.weightGr <= 0) return alert("Bullet weight", "Enter the bullet weight in grains.")
         if (l.zeroRangeYd <= 0) return alert("Zero range", "Enter the zero range.")
+        val (tempRows, tempErr) = TempRows.finish(temps)
+        if (tempRows == null) return alert("Ammo temperature", tempErr ?: "Check the temperature rows.")
+        l = l.copy(tempSpeeds = tempRows)
+        com.longrange.dragcurve.engine.TempSpeeds.problem(l)?.let { return alert("Ammo temperature", it) }
 
         var finalRows: List<com.longrange.dragcurve.model.BcPoint> = emptyList()
         if (rowsEditable) {

@@ -16,6 +16,7 @@ import com.longrange.dragcurve.model.Rifle
 import com.longrange.dragcurve.model.ShotInputs
 import com.longrange.dragcurve.model.ShotRecord
 import com.longrange.dragcurve.model.TargetCard
+import com.longrange.dragcurve.model.TempSpeed
 import com.longrange.dragcurve.model.Tombstone
 import org.json.JSONArray
 import org.json.JSONException
@@ -234,6 +235,7 @@ object JsonCodec {
         .putOpt2("recipe", l.recipe?.takeIf { !it.isEmpty }?.let { recipe(it) })
         .putOpt2("zeroConfirmed", if (l.zeroConfirmed) null else false)
         .putOpt2("muzzleVelocitySource", l.muzzleVelocitySource.ifEmpty { null })
+        .putOpt2("tempSpeeds", l.tempSpeeds.takeIf { it.isNotEmpty() }?.let { tempSpeeds(it) })
         .putStamp(l.updatedAt)
 
     fun load(o: JSONObject): Load {
@@ -261,7 +263,27 @@ object JsonCodec {
             recipe = recipe(o.optJSONObject("recipe")),
             zeroConfirmed = o.optB("zeroConfirmed", true),
             muzzleVelocitySource = o.optS("muzzleVelocitySource", ""),
+            tempSpeeds = tempSpeeds(o.optJSONArray("tempSpeeds")),
         )
+    }
+
+    fun tempSpeeds(rows: List<TempSpeed>): JSONArray = JSONArray().also { a ->
+        rows.forEach { r ->
+            a.put(JSONObject().put("tempF", r.tempF).put("mvFps", r.mvFps)
+                .putOpt2("zeroHeightIn", r.zeroHeightIn).putOpt2("zeroOffsetIn", r.zeroOffsetIn))
+        }
+    }
+
+    /** Rows missing a temperature or speed are skipped rather than failing the whole file. */
+    fun tempSpeeds(a: JSONArray?): List<TempSpeed> {
+        if (a == null) return emptyList()
+        return (0 until a.length()).mapNotNull { i ->
+            val o = a.optJSONObject(i) ?: return@mapNotNull null
+            val t = o.optDouble("tempF"); val v = o.optDouble("mvFps")
+            if (t.isNaN() || v.isNaN()) return@mapNotNull null
+            fun opt(k: String) = if (o.has(k) && !o.isNull(k)) o.optDouble(k).takeIf { !it.isNaN() } else null
+            TempSpeed(t, v, opt("zeroHeightIn"), opt("zeroOffsetIn"))
+        }.sortedBy { it.tempF }
     }
 
     fun shotInputs(s: ShotInputs): JSONObject = JSONObject()
@@ -280,6 +302,7 @@ object JsonCodec {
         .put("aeroJump", s.aeroJump)
         .put("spinDriftModel", s.spinDriftModel.name)
         .put("localGravity", s.localGravity)
+        .putOpt2("ammoTempF", s.ammoTempF)
 
     fun shotInputs(o: JSONObject): ShotInputs {
         val d = ShotInputs()
@@ -299,6 +322,7 @@ object JsonCodec {
             aeroJump = o.optB("aeroJump", d.aeroJump),
             spinDriftModel = o.optEnum("spinDriftModel", d.spinDriftModel),
             localGravity = o.optB("localGravity", d.localGravity),
+            ammoTempF = if (o.has("ammoTempF") && !o.isNull("ammoTempF")) o.optDouble("ammoTempF").takeIf { !it.isNaN() } else null,
         )
     }
 

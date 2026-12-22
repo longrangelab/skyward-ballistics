@@ -197,8 +197,8 @@ object Engine {
 
     var dt = 0.0005
 
-    fun muzzleVelocity(load: Load, tempF: Double): Double =
-        load.muzzleVelocityFps + load.velocityPerDegFps * (tempF - load.powderTempF)
+    /** Muzzle velocity at an ammo temperature: from the ammo's temperature table, or its speed change per degree. */
+    fun muzzleVelocity(load: Load, tempF: Double): Double = TempSpeeds.muzzleVelocity(load, tempF)
 
     fun stability(bullet: Bullet, rifle: Rifle, mvFps: Double, atmo: Atmosphere): Double {
         val d = bullet.diameterIn
@@ -230,14 +230,14 @@ object Engine {
         val zeroAtmo = load.zeroAtmosphere ?: shot.atmosphere
         val zeroDrag = Drag.of(bullet, load, zeroAtmo.temperatureF)
         val drag = Drag.of(bullet, load.copy(dragScaleFactor = load.dragScaleFactor / bcFactor), shot.atmosphere.temperatureF)
-        val mv = muzzleVelocity(load, shot.atmosphere.temperatureF) + mvShiftFps
+        val mv = muzzleVelocity(load, shot.ammoTemperatureF) + mvShiftFps
         val mvZero = muzzleVelocity(load, zeroAtmo.temperatureF)
         if (mv < MIN_MV_FPS || mvZero < MIN_MV_FPS) {
-            val (v, tF) = if (mv < MIN_MV_FPS) mv to shot.atmosphere.temperatureF else mvZero to zeroAtmo.temperatureF
+            val (v, tF) = if (mv < MIN_MV_FPS) mv to shot.ammoTemperatureF else mvZero to zeroAtmo.temperatureF
             throw IllegalArgumentException("Ammo '${load.name}' works out to a muzzle velocity of ${Math.round(v)} fps at " +
-                "${Math.round(tF)} °F. Check its speed change per degree and powder temperature.")
+                "${Math.round(tF)} °F. " + if (TempSpeeds.hasTable(load)) "Check its temperature table." else "Check its speed change per degree and powder temperature.")
         }
-        val zero = zeroAngles(rifle, load, zeroDrag, mvZero, zeroAtmo, gravityFor(shot, zeroAtmo.altitudeFt))
+        val zero = zeroAngles(rifle, TempSpeeds.zeroFor(load, shot.ammoTemperatureF), zeroDrag, mvZero, zeroAtmo, gravityFor(shot, zeroAtmo.altitudeFt))
 
         val ranges = buildList {
             var r = 0.0

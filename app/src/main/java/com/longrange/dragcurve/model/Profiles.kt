@@ -118,6 +118,17 @@ data class Load(
     val recipe: Recipe? = null,
     val zeroConfirmed: Boolean = true,
     val muzzleVelocitySource: String = "",
+    /** Extra speeds measured at other ammo temperatures. Used with the main speed and powder temperature; see TempSpeeds. */
+    val tempSpeeds: List<TempSpeed> = emptyList(),
+)
+
+/** A muzzle velocity measured at one ammo temperature. The zero numbers say where the bullets hit at the zero
+ *  distance when shooting at this temperature; null means "not measured", and the main zero is used. */
+data class TempSpeed(
+    val tempF: Double,
+    val mvFps: Double,
+    val zeroHeightIn: Double? = null,
+    val zeroOffsetIn: Double? = null,
 )
 
 data class ShotInputs(
@@ -136,4 +147,9 @@ data class ShotInputs(
     val aeroJump: Boolean = true,
     val spinDriftModel: SpinDriftModel = SpinDriftModel.MEASURED,
     val localGravity: Boolean = false,
-)
+    /** The ammo's own temperature when it isn't the air temperature (left in the sun, kept warm); null = same as the air. */
+    val ammoTempF: Double? = null,
+) {
+    /** The temperature that sets the muzzle velocity. */
+    val ammoTemperatureF: Double get() = ammoTempF ?: atmosphere.temperatureF
+}

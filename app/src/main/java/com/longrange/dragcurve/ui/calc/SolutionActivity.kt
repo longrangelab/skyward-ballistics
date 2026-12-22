@@ -302,7 +302,13 @@ class SolutionActivity : CalcActivity() {
         form.header("Details")
         form.group {
             info("Muzzle velocity", Num.trim(Units.toDisplay(Quantity.VELOCITY, sol.muzzleVelocityFps, st), 0) + " " + Units.label(Quantity.VELOCITY, st),
-                sub = if (l.velocityPerDegFps != 0.0) "adjusted for powder temperature" else null)
+                sub = when {
+                    com.longrange.dragcurve.engine.TempSpeeds.hasTable(l) -> "from the ammo's temperature table, at " +
+                        AmmoTempText.temp(shot.ammoTemperatureF, st) + if (shot.ammoTempF != null) " (ammo temperature)" else ""
+                    l.velocityPerDegFps != 0.0 -> "adjusted for powder temperature, at " +
+                        AmmoTempText.temp(shot.ammoTemperatureF, st) + if (shot.ammoTempF != null) " (ammo temperature)" else ""
+                    else -> null
+                })
             info("Drag data used", dragLabel(l, b, el))
             info("Mach at target", Num.fixed(row.mach, 2), sub = "Bullet speed compared with the speed of sound")
             val sgText = Num.fixed(sol.stabilityMuzzle, 2) + when { sol.stabilityMuzzle < 1.0 -> " not stable"; sol.stabilityMuzzle < 1.4 -> " borderline"; else -> "" }
@@ -464,7 +470,7 @@ class SolutionActivity : CalcActivity() {
             "Pressure" to Num.trim(Units.toDisplay(Quantity.PRESSURE, atmo.pressureInHg, st), 2) + " " + Units.label(Quantity.PRESSURE, st) +
                 if (atmo.pressureIsAbsolute) " abs" else "",
             "Humidity" to Num.trim(atmo.humidityPct, 0) + "%",
-        ))
+        ) + (shot.ammoTempF?.let { listOf("Ammo temp" to AmmoTempText.temp(it, st)) } ?: emptyList()))
         block("Shot data", listOf(
             "Distance" to dist(shot.distanceYd),
             "Look angle" to Num.trim(shot.lookAngleDeg, 1) + "°",
@@ -492,11 +498,17 @@ class SolutionActivity : CalcActivity() {
         if (st.tableSortDescending) rows = rows.reversed()
         val stripe = tableBox.themeColor(MR.attr.colorSurfaceContainer)
         val hilite = tableBox.themeColor(MR.attr.colorPrimaryContainer)
+        val transonic = getColor(R.color.tbl_transonic)
+        val subsonic = getColor(R.color.tbl_subsonic)
+        val bands = HashSet<SpeedBand>()
         rows.forEachIndexed { idx, row ->
             val isTarget = abs(row.rangeYd - shot.distanceYd) < 1e-6
             val isZero = abs(row.rangeYd - l.zeroRangeYd) < 1e-6
+            val band = SpeedBand.of(row.mach)
+            bands += band
             val values = listOf(
-                (if (isZero) "◎ " else "") + Num.trim(Units.toDisplay(Quantity.DISTANCE, row.rangeYd, st), 0),
+                (if (isZero) "◎ " else "") + Num.trim(Units.toDisplay(Quantity.DISTANCE, row.rangeYd, st), 0) +
+                    (if (band.tag.isEmpty()) "" else " " + band.tag),
                 Num.fixed(Units.toDisplay(Quantity.LENGTH, row.pathIn, st), if (metricLen) 1 else 2),
                 Adjust.text(Adjust.dial(row.comeUpMil, r.elevationUnit, r.elevationCorrection), Adjust.Axis.ELEVATION, prec, r.elevationClick, pm),
                 Num.fixed(Units.toDisplay(Quantity.LENGTH, row.windageIn, st), if (metricLen) 1 else 2),
@@ -507,11 +519,31 @@ class SolutionActivity : CalcActivity() {
             )
             val line = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                when { isTarget -> setBackgroundColor(hilite); idx % 2 == 1 -> setBackgroundColor(stripe) }
+                when {
+                    isTarget -> setBackgroundColor(hilite)
+                    band == SpeedBand.SUBSONIC -> setBackgroundColor(subsonic)
+                    band == SpeedBand.TRANSONIC -> setBackgroundColor(transonic)
+                    idx % 2 == 1 -> setBackgroundColor(stripe)
+                }
             }
             values.forEachIndexed { i, v -> line.addView(cell(v, colW[i], bold = isTarget)) }
             tableBox.addView(line)
             text.append(values.joinToString("\t")).append('\n')
+        }
+        if (SpeedBand.TRANSONIC in bands || SpeedBand.SUBSONIC in bands) {
+            fun key(tag: String, label: String, color: Int) = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(6), dp(8), dp(2))
+                addView(TextView(this@SolutionActivity).apply {
+                    this.text = tag; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f); setBackgroundColor(color)
+                }, LinearLayout.LayoutParams(dp(34), dp(26)))
+                addView(TextView(this@SolutionActivity).apply {
+                    this.text = label; setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f); setPadding(dp(10), 0, 0, 0)
+                })
+            }
+            if (SpeedBand.TRANSONIC in bands) tableBox.addView(key("T", "Transonic: Mach 1.2 to 1.0. Accuracy starts to suffer", transonic))
+            if (SpeedBand.SUBSONIC in bands) tableBox.addView(key("S", "Subsonic: below Mach 1.0", subsonic))
+            text.append('\n').append(SpeedBand.LEGEND).append('\n')
         }
         tableText = text.toString()
         invalidateOptionsMenu()

@@ -88,8 +88,9 @@ class CalibratePanel(private val host: PanelHost, private val box: LinearLayout)
                 Units.label(Quantity.TEMPERATURE, st))
             info("Wind", Num.trim(Units.toDisplay(Quantity.SPEED, shot.windSpeed1Mph, st), 1) + " " + Units.label(Quantity.SPEED, st) +
                 " @ " + Num.trim(shot.windAngleDeg, 0) + "°")
-            info("Muzzle Velocity", vel(Engine.muzzleVelocity(l, shot.atmosphere.temperatureF), st),
-                sub = if (l.velocityPerDegFps != 0.0) "at this temperature" else null)
+            if (shot.ammoTempF != null) info("Ammo temperature", AmmoTempText.temp(shot.ammoTemperatureF, st))
+            info("Muzzle Velocity", vel(Engine.muzzleVelocity(l, shot.ammoTemperatureF), st),
+                sub = if (l.velocityPerDegFps != 0.0 || com.longrange.dragcurve.engine.TempSpeeds.hasTable(l)) "at this temperature" else null)
             info("Drag Scale Factor", Num.trim(l.dragScaleFactor, 4))
         }
 
@@ -279,7 +280,7 @@ class CalibratePanel(private val host: PanelHost, private val box: LinearLayout)
     private fun renderResult(form: Form, res: Truing.Result, r: Rifle, l: Load, st: AppSettings, shot: ShotInputs) {
         val eu = r.elevationUnit
         val toDial = { mil: Double -> Adjust.dial(mil, eu, r.elevationCorrection) }
-        val t = shot.atmosphere.temperatureF
+        val t = shot.ammoTemperatureF
         form.header("Result")
         form.group {
             if (resultForVelocity) info("New Muzzle Velocity", vel(res.value, st),
@@ -301,11 +302,13 @@ class CalibratePanel(private val host: PanelHost, private val box: LinearLayout)
 
     private fun confirmApply(res: Truing.Result, l: Load, shot: ShotInputs) {
         val st = host.settings()
-        val t = shot.atmosphere.temperatureF
-        val updated = if (resultForVelocity) l.copy(muzzleVelocityFps = Calibration.baseMvFor(l, res.value, t))
+        val t = shot.ammoTemperatureF
+        val updated = if (resultForVelocity) Calibration.withMv(l, res.value, t)
             else l.copy(dragScaleFactor = res.value)
         val what = if (resultForVelocity) {
-            val base = if (l.velocityPerDegFps != 0.0)
+            val base = if (com.longrange.dragcurve.engine.TempSpeeds.hasTable(l))
+                " (every speed in its temperature table moves by the same ${vel(kotlin.math.abs(updated.muzzleVelocityFps - l.muzzleVelocityFps), st)})"
+            else if (l.velocityPerDegFps != 0.0)
                 " (${vel(updated.muzzleVelocityFps, st)} at the powder temperature ${Num.trim(Units.toDisplay(Quantity.TEMPERATURE, l.powderTempF, st), 0)}${Units.label(Quantity.TEMPERATURE, st)})" else ""
             "Set the muzzle velocity of \"${l.name}\" to ${vel(res.value, st)} at this temperature$base?"
         } else "Set the drag scale factor of \"${l.name}\" to ${Num.fixed(res.value, 4)}?"
