@@ -47,7 +47,7 @@ enum class ScreenId(val title: String, val tab: Tab? = null) {
     GUIDE("Getting started"),
     SNAPSHOTS("Earlier copies"),
     SETTINGS("Settings"),
-    LIBRARIES("Import / export"),
+    LIBRARIES("Libraries"),
     BACKUP_SYNC("Backup & sync"),
     PARTS("Choose what to import"),
     PROFILE_BROWSER("Profiles"),

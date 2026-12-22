@@ -113,7 +113,7 @@ fun ImportFromAppScreen(route: Route) {
             NavRow("Add a database…", sub = "An Empirical Precision backup, or a Skyward Ballistics library or backup file, to browse and import by tick") {
                 addDatabase { AppState.open(ScreenId.PROFILE_BROWSER, "kind" to "1") }
             }
-            NavRow("Import / export", sub = "Every import, export and library option") { AppState.open(ScreenId.LIBRARIES) }
+            NavRow("Libraries", sub = "Every import, export and library option") { AppState.open(ScreenId.LIBRARIES) }
         }
         Note(WEB_EP_HELP)
         EndSpace()

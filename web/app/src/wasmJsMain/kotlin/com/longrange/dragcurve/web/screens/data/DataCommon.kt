@@ -417,7 +417,7 @@ internal object ComponentWeb {
                 DataPrefs.edit { put(K_ERROR, e.message ?: e::class.simpleName ?: "Error") }
                 AppState.changed()
                 AppState.alert("Couldn't download the component library",
-                    (e.message ?: e.toString()) + "\n\nCheck the internet connection and try again under More → Import / export.")
+                    (e.message ?: e.toString()) + "\n\nCheck the internet connection and try again under More → Libraries.")
             }
         }
     }
