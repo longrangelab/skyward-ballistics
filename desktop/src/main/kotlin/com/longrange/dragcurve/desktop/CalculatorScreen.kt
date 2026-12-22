@@ -235,7 +235,7 @@ private fun RangeTable(st: AppState, c: CalcResult, rifle: Rifle, fmt: Fmt, dist
             Dropdown("Out to", curMax, (maxes + curMax).distinct().sorted(), { Num.trim(it, 0) + " " + distUnit },
                 { v -> st.saveSettings(s.copy(tableMaxYd = fmt.model(Quantity.DISTANCE, v))) }, Modifier.width(160.dp))
         }
-        val rows = CalcCore.tableRows(c.solution, s)
+        val rows = CalcCore.tableRows(c.solution, s, listOf(distanceYd, zeroYd))
         val eu = com.longrange.dragcurve.ui.calc.Adjust.unitLabel(rifle.elevationUnit)
         val wu = com.longrange.dragcurve.ui.calc.Adjust.unitLabel(rifle.windageUnit)
         val headers = listOf("Distance\n$distUnit", "Elevation\n$eu", "Clicks\nup/down", "Windage\n$wu", "Clicks\nleft/right",

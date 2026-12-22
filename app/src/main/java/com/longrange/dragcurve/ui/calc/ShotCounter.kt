@@ -56,7 +56,7 @@ object AmmoTnf {
         if (model == DragModel.G7 && rows.size == 1 && l.bcSeason == null && l.dragScaleFactor == 1.0)
             return rows[0].bc.takeIf { it > 0 }?.let { Value(mv * it, it, false) }
         if (model == DragModel.CUSTOM && b.dragCurve.size < 2) return null
-        if (model != DragModel.CUSTOM && rows.none { it.bc > 0 }) return null
+        if (model != DragModel.CUSTOM && (rows + b.seasonalBcPoints.values.flatten()).none { it.bc > 0 }) return null
         val k = key(l, b)
         done[k]?.let { return it }
         if (k in failed) return null

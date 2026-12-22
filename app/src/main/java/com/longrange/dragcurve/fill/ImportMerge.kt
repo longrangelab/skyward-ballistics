@@ -98,7 +98,7 @@ object ImportMerge {
                     dragModelOverride = if (keepDrag) lBase.dragModelOverride else null,
                     bcPointsOverride = if (keepDrag) lBase.bcPointsOverride else null,
                     bcSeason = if (keepDrag) lBase.bcSeason else null,
-                    dragScaleFactor = a.dragScaleFactor,
+                    dragScaleFactor = importedScale(ex, a),
                     zeroRangeYd = a.zeroRangeYd, zeroHeightIn = a.zeroHeightIn, zeroOffsetIn = a.zeroOffsetIn,
                     externalRef = ref, updatedAt = now,
                 )
@@ -129,6 +129,8 @@ object ImportMerge {
             val keepPicked = picked != null && (BulletGroups.group(listOf(b, picked)).size == 1 ||
                 (exBullet != null && sameImportData(exBullet, b)))
             val bulletId = if (keepPicked) picked!!.id else b.id
+            // Same bullet as last time and the other app's data for it hasn't changed: keep the BC choice made in Skyward.
+            val keepDrag = keepPicked || (ex != null && ex.bulletId == b.id && exBullet != null && sameImportData(exBullet, b))
             val notes = buildString {
                 append(a.notes)
                 if (!a.atmosphereStandard.equals("ICAO", true) && a.atmosphereStandard.isNotBlank()) {
@@ -142,10 +144,10 @@ object ImportMerge {
                 name = a.name,
                 bulletId = bulletId,
                 muzzleVelocityFps = a.muzzleVelocityFps,
-                dragModelOverride = if (keepPicked) lBase.dragModelOverride else null,
-                bcPointsOverride = if (keepPicked) lBase.bcPointsOverride else null,
-                dragScaleFactor = a.dragScaleFactor,
-                bcSeason = if (keepPicked) lBase.bcSeason else null,
+                dragModelOverride = if (keepDrag) lBase.dragModelOverride else null,
+                bcPointsOverride = if (keepDrag) lBase.bcPointsOverride else null,
+                dragScaleFactor = importedScale(ex, a),
+                bcSeason = if (keepDrag) lBase.bcSeason else null,
                 powderTempF = a.powderTempF ?: lBase.powderTempF,
                 velocityPerDegFps = a.velocityPerDegFps,
                 zeroRangeYd = a.zeroRangeYd,
@@ -162,6 +164,10 @@ object ImportMerge {
         }
         return Plan(Libraries(rifles = rifles, loads = loads, bullets = bullets), newR, updR, newL, updL, skipped)
     }
+
+    /** Drag truing done in Skyward stays unless the other app has a truing value of its own. */
+    private fun importedScale(ex: Load?, a: AppAmmo): Double =
+        if (ex != null && a.dragScaleFactor == 1.0) ex.dragScaleFactor else a.dragScaleFactor
 
     private fun sameImportData(a: Bullet, b: Bullet) =
         a.copy(updatedAt = 0, externalIds = emptyMap()) == b.copy(updatedAt = 0, externalIds = emptyMap())

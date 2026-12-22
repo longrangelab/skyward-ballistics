@@ -208,7 +208,7 @@ class LoadEditActivity : CalcActivity() {
                 number("Bullet Length", Quantity.BULLET_LENGTH, b.lengthIn, { v -> bullet = bullet.copy(lengthIn = v?.takeIf { it > 0 }) },
                     hint = "optional", sub = "for stability / spin drift")
                 number("Nose Length", Quantity.BULLET_LENGTH, b.noseLengthIn, { v -> bullet = bullet.copy(noseLengthIn = v?.takeIf { it > 0 }) },
-                    hint = "optional", sub = "only for aerodynamic jump")
+                    hint = "optional", sub = "for reference; not used in the calculation")
             }
         }
 

@@ -61,6 +61,8 @@ import kotlin.math.max
 private object AnalysisMemory {
     var hit: HitSim.Inputs? = null
     var hitReport: HitSim.Report? = null
+    /** What [hitReport] was calculated for: firearm, ammo and inputs. */
+    var hitKey: String? = null
     val tnf = mutableStateListOf<TnfCompare.Entry>()
     var tnfRef: Int? = null
 }
@@ -143,21 +145,26 @@ private fun HitScreen(st: AppState) {
                 CalcGuard.problem(r, l, b)?.let { error = it; return@Button }
                 busy = true; error = null
                 val inputs = i
+                val key = hitKey(r.id, l.id, inputs)
                 scope.launch {
                     val res = withContext(Dispatchers.Default) { runCatching { HitSim.run(r, l, b, store.lastShot(), inputs) } }
                     busy = false
-                    res.onSuccess { report = it; AnalysisMemory.hitReport = it }.onFailure { error = it.message ?: it.toString() }
+                    res.onSuccess { AnalysisMemory.hitKey = key; report = it; AnalysisMemory.hitReport = it }.onFailure { error = it.message ?: it.toString() }
                 }
             }) { Text(if (busy) "Calculating…" else "Calculate hit chance") }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
         ScrollColumn(Modifier.weight(1f).fillMaxHeight()) {
             val rep = report
+            val current = rep != null && AnalysisMemory.hitKey == hitKey(rifle?.id, load?.id, i)
             if (rep == null) Section("Result") { Note("Set the shot and how sure you are of each thing, then press Calculate. Thousands of shots are simulated, each a little different, to see how many hit.") }
+            else if (!current) Section("Result") { Note("You changed the shot, firearm or ammo since the last calculation. Press Calculate hit chance again to see the hit chance for these settings.") }
             else HitResult(rep, i, fmt)
         }
     }
 }
+
+private fun hitKey(rifleId: String?, loadId: String?, i: HitSim.Inputs) = "$rifleId|$loadId|$i"
 
 @Composable
 private fun HitResult(rep: HitSim.Report, i: HitSim.Inputs, fmt: Fmt) {
