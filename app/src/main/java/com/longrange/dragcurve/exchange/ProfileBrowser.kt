@@ -190,7 +190,8 @@ object EmpiricalSourceReader : ProfileSourceReader {
             val mvLine = when {
                 l.mvFps == null -> "not in the file: enter it after importing"
                 l.mvSource.startsWith(EmpiricalLink.MV_CHRONO) -> "$mv, measured: chronograph string ${l.mvSource.removePrefix(EmpiricalLink.MV_CHRONO)}"
-                else -> "$mv, Empirical Precision's prediction, not measured"
+                l.mvSource == EmpiricalLink.MV_PREDICTED -> "$mv, Empirical Precision's prediction, not measured"
+                else -> "$mv, ${l.mvSource}"
             }
             BrowseEntry(
                 key = ProfileBrowser.key(source, BrowseKind.AMMO, l.epId), sourceId = source.id, sourceName = source.name,
