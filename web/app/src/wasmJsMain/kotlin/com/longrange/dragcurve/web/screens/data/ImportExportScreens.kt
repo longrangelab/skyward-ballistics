@@ -84,7 +84,7 @@ private fun ComponentLibrarySection() {
                 AppState.open(ScreenId.BULLET_LIBRARY, "filter" to "1", "query" to ComponentLibrary.COLLECTION)
             }
             if (s.factoryAmmo > 0) NavRow("Factory ammo", "${s.factoryAmmo}", sub = "Rimfire ammo from Empirical Precision's rimfire database, each listed as its own bullet with its RA4 BC and box speed. Search by cartridge (22lr) or brand · tap to browse") {
-                AppState.open(ScreenId.BULLET_LIBRARY, "filter" to "1", "query" to com.longrange.dragcurve.exchange.FactoryAmmo.CATEGORY)
+                AppState.open(ScreenId.BULLET_LIBRARY, "filter" to "1", "query" to com.longrange.dragcurve.exchange.FactoryAmmo.COLLECTION)
             }
             SwitchRow("Update automatically", s.autoUpdate, { on -> ComponentWeb.setAutoUpdate(on) },
                 sub = "About once a week, when you open this screen and there is a newer copy. Ammo you have set up never changes without you.")

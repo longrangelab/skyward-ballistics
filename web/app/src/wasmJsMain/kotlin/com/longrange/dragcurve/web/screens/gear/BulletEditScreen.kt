@@ -114,9 +114,18 @@ fun BulletEditScreen(route: Route) {
         } else AppState.alert("Bullet in use", "Some ammo still uses this bullet. Change or delete that ammo first.")
     }
 
+    fun removeFromLibrary() {
+        if (store.loads(null).any { it.bulletId == st.b.id }) return AppState.alert("Bullet in use", "Some ammo still uses this bullet. Change or delete that ammo first.")
+        AppState.confirm("Remove from library?", "\"${BulletSearch.title(st.b)}\" is removed from this device's bullet library, and sync removes it from your other devices.", "Remove", danger = true) {
+            if (store.removeLibraryBullet(st.b.id)) { AppState.changed(); AppState.back() }
+            else AppState.alert("Bullet in use", "Some ammo still uses this bullet. Change or delete that ammo first.")
+        }
+    }
+
+    val removable = st.readOnly && store.libraryBullets().any { it.id == st.b.id } && !com.longrange.dragcurve.exchange.ComponentLibrary.managed(st.b)
     val title = when { st.readOnly -> BulletSearch.title(st.b); st.isNew -> "Add bullet"; else -> "Edit Bullet" }
     GearFrame(title, onBack = { leaveEditor(st.dirty) }, actions = {
-        if (st.readOnly) ToolbarMenu(listOf("Copy to my bullets" to { copyToMine() }))
+        if (st.readOnly) ToolbarMenu(listOf("Copy to my bullets" to { copyToMine() }) + (if (removable) listOf("Remove from library" to { removeFromLibrary() }) else emptyList()))
         else {
             ToolbarText("Save") { save() }
             if (!st.isNew) ToolbarMenu(listOf("Delete" to { delete() }))
