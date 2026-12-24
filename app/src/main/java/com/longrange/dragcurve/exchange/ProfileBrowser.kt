@@ -190,7 +190,8 @@ object EmpiricalSourceReader : ProfileSourceReader {
             val mvLine = when {
                 l.mvFps == null -> "not in the file: enter it after importing"
                 l.mvSource.startsWith(EmpiricalLink.MV_CHRONO) -> "$mv, measured: chronograph string ${l.mvSource.removePrefix(EmpiricalLink.MV_CHRONO)}"
-                else -> "$mv, Empirical Precision's prediction, not measured"
+                l.mvSource == EmpiricalLink.MV_PREDICTED -> "$mv, Empirical Precision's prediction, not measured"
+                else -> "$mv, ${l.mvSource}"
             }
             BrowseEntry(
                 key = ProfileBrowser.key(source, BrowseKind.AMMO, l.epId), sourceId = source.id, sourceName = source.name,
@@ -202,8 +203,9 @@ object EmpiricalSourceReader : ProfileSourceReader {
                     ("Firearm" to l.firearmName.ifBlank { "none in the file" }),
                     l.bullet?.let { "Bullet used here" to (it.matched?.let { b -> b.name } ?: it.fallbackLabel) },
                     "Muzzle velocity" to mvLine,
-                    "Zero" to "not in Empirical Precision: 100 yd until you confirm it",
-                ) + ProfileBrowser.recipeDetails(r) + listOfNotNull(l.notes.takeIf { it.isNotBlank() }?.let { "Notes" to it }),
+                    "Zero" to l.zero.ifEmpty { "none in Empirical Precision for this firearm: 100 yd until you confirm it" },
+                    l.alsoOn.takeIf { it.isNotEmpty() }?.let { "Also made on" to it.joinToString(", ") + " (Empirical has rifle data there)" },
+                ) +ProfileBrowser.recipeDetails(r) + listOfNotNull(l.notes.takeIf { it.isNotBlank() }?.let { "Notes" to it }),
                 bullet = l.bullet, firearmAmbiguous = l.firearmGuessed,
                 searchText = ProfileBrowser.haystack(l.title, l.firearmName, l.cartridge, bulletName, l.bullet?.epName, r?.bullet, r?.powder, r?.primer, r?.brass, l.notes),
                 sourceStamp = stamp,

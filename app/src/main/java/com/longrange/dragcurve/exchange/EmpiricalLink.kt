@@ -29,6 +29,26 @@ object EmpiricalLink {
     const val NO_BC_LABEL = "No BC in file: choose a bullet"
     const val MV_PREDICTED = "Empirical Precision's predicted velocity (not measured)"
     const val MV_CHRONO = "Empirical Precision chronograph string "
+    /** Speeds saved on the load in Empirical Precision (its velocitySource), followed by " for '<firearm>'" when EP ties the speed to one rifle. */
+    const val MV_MEASURED = "Empirical Precision chronograph speed"
+    const val MV_TRUED = "Empirical Precision trued speed"
+    const val MV_MANUAL = "Empirical Precision speed entered by hand"
+
+    /** externalIds key on ammo: the zero last taken from Empirical's rifle data, so a later import can tell if it changed there. */
+    const val ZERO_KEY = "empirical.zero"
+    private const val YD_M = 0.9144
+
+    /** A zero from Empirical's rifle data: distance in yards, and how far the shots land above and right of the aim there. */
+    data class EpZero(val rangeYd: Double, val heightIn: Double, val offsetIn: Double) {
+        val key: String get() = "$rangeYd|$heightIn|$offsetIn"
+        val text: String get() {
+            fun n(v: Double) = BulletCsvFormat.num(abs(v))
+            val dist = BulletCsvFormat.num(rangeYd) + " yd"
+            val up = if (heightIn == 0.0) "on height" else n(heightIn) + " in " + if (heightIn > 0) "high" else "low"
+            val side = if (offsetIn == 0.0) "centred" else n(offsetIn) + " in " + if (offsetIn > 0) "right" else "left"
+            return "$dist, $up, $side"
+        }
+    }
 
     fun hash(text: String): String =
         MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
@@ -81,6 +101,10 @@ object EmpiricalLink {
         val recipe: Recipe? = null,
         val notes: String = "",
         val localRifleId: String? = null,
+        /** Empirical's zero for the rifle this ammo goes on, as text; empty when Empirical has none. */
+        val zero: String = "",
+        /** Other Empirical firearms with rifle data for this load: new ammo is also made on each of them. */
+        val alsoOn: List<String> = emptyList(),
     )
 
     data class Preview(val firearms: List<FirearmItem>, val loads: List<LoadItem>, val exportedAt: String)
@@ -206,8 +230,14 @@ object EmpiricalLink {
 
         fun firearmOf(l: JSONObject): Pair<String?, Boolean> {
             val lid = l.getString("id")
-            val cid = l.id("cartridgeId")
             val used = sessionsByLoad[lid].orEmpty().mapNotNull { it.optSN("firearmId") }.filter { it in liveFirearmIds }.distinct()
+            val withData = rifleDataFirearms(l)
+            if (withData.isNotEmpty()) {
+                val pick = speedFirearm(l)?.takeIf { it in withData } ?: used.firstOrNull { it in withData } ?: withData[0]
+                return pick to false
+            }
+            speedFirearm(l)?.let { return it to false }
+            val cid = l.id("cartridgeId")
             if (used.size == 1) return used[0] to false
             val sameCart = cid?.let { firearmsByCartridge[it] }.orEmpty()
             val pick = sameCart.firstOrNull { it in used } ?: sameCart.firstOrNull()
@@ -247,7 +277,7 @@ object EmpiricalLink {
             val map = LinkedHashMap<String, String>()
             val wanted: Set<String>? = choice?.let { c ->
                 c.firearmIds + epLoads.filter { c.targetRifleId == null && it.getString("id") in c.loadIds && loads.none { d -> d.externalRef == PREFIX + it.getString("id") } }
-                    .mapNotNull { firearmOf(it).first }
+                    .flatMap { listOfNotNull(firearmOf(it).first) + rifleDataFirearms(it) }
             }
             for (f in epFirearms) {
                 val fid = f.getString("id")
@@ -317,10 +347,126 @@ object EmpiricalLink {
             return null
         }
 
+        /** The rifle Empirical says the load's saved speed belongs to (truedFirearmId), if that rifle is still there. */
+        fun speedFirearm(l: JSONObject): String? = l.id("truedFirearmId")?.takeIf { it in liveFirearmIds }
+
+        /**
+         * The load's muzzle velocity. A speed the person saved on the load in Empirical (measured, trued or entered by
+         * hand) comes first, because it is the one EP itself flies; then the latest chronograph string recorded with the
+         * load; then EP's predicted speed. A load without velocitySource is read as EP reads it: trued if it names a
+         * rifle, else predicted.
+         */
         fun velocityOf(l: JSONObject): Pair<Double, String>? {
+            val saved = l.optDN("velocityMps")?.takeIf { it > 0 }?.let { round(it * Ep.FPS_PER_MPS, 1) }
+            if (saved != null) {
+                val src = l.optSN("velocitySource")?.lowercase() ?: if (l.id("truedFirearmId") != null) "trued" else "predicted"
+                val forRifle = speedFirearm(l)?.let { fid -> epFirearms.firstOrNull { it.getString("id") == fid } }
+                    ?.let { " for '${firearmTitle(it)}'" } ?: ""
+                when (src) {
+                    "measured" -> return saved to MV_MEASURED + forRifle
+                    "trued" -> return saved to MV_TRUED + forRifle
+                    "manual" -> return saved to MV_MANUAL + forRifle
+                }
+            }
             chronoMv(l.getString("id"))?.let { return round(it.first, 1) to MV_CHRONO + it.second }
-            l.optDN("velocityMps")?.takeIf { it > 0 }?.let { return round(it * Ep.FPS_PER_MPS, 1) to MV_PREDICTED }
+            saved?.let { return it to MV_PREDICTED }
             return null
+        }
+
+        /**
+         * [mv] as it applies to ammo on [rifleId]: null when Empirical tied the load's speed to one rifle and this ammo
+         * is on the Skyward rifle of a different Empirical rifle, so that ammo keeps its own speed.
+         */
+        fun mvOn(l: JSONObject, mv: Pair<Double, String>?, rifleId: String): Pair<Double, String>? {
+            if (mv == null || mv.second.startsWith(MV_CHRONO)) return mv
+            val fid = speedFirearm(l) ?: return mv
+            val ref = rifles.firstOrNull { it.id == rifleId }?.externalRef
+            if (ref == null || !ref.startsWith(PREFIX) || ref == UNASSIGNED_REF || ref.removePrefix(PREFIX) == fid) return mv
+            return null
+        }
+
+        fun speedRifleName(l: JSONObject): String = speedFirearm(l)?.let { firearmName(it) } ?: "another firearm"
+
+        fun firearmName(fid: String): String = epFirearms.firstOrNull { it.getString("id") == fid }?.let { firearmTitle(it) } ?: "another firearm"
+
+        /** Empirical's rifle data (table firearmLoads): speed and zero for one firearm and one load, keyed by (firearm, load). */
+        val rifleData: Map<Pair<String, String>, JSONObject> by lazy {
+            bk.live("firearmLoads").mapNotNull { r ->
+                val fid = r.id("firearmId") ?: return@mapNotNull null
+                val lid = r.id("loadId") ?: return@mapNotNull null
+                if (fid in liveFirearmIds) (fid to lid) to r else null
+            }.toMap()
+        }
+
+        /** The Empirical firearm a Skyward rifle was imported from, if any. */
+        fun epFirearmOf(rifleId: String): String? = rifles.firstOrNull { it.id == rifleId }?.externalRef
+            ?.takeIf { it.startsWith(PREFIX) && it != UNASSIGNED_REF }?.removePrefix(PREFIX)
+
+        /** The Empirical firearms that have rifle data for [l], in Empirical's order. */
+        fun rifleDataFirearms(l: JSONObject): List<String> {
+            val lid = l.getString("id")
+            return epFirearms.map { it.getString("id") }.filter { (it to lid) in rifleData }
+        }
+
+        fun rifleDataOn(l: JSONObject, rifleId: String): JSONObject? =
+            epFirearmOf(rifleId)?.let { rifleData[it to l.getString("id")] }
+
+        /** The speed in one rifle-data row. A row without velocitySource is read as EP reads it: trued. */
+        fun rowMv(row: JSONObject, fid: String): Pair<Double, String>? {
+            val fps = row.optDN("velocityMps")?.takeIf { it > 0 }?.let { round(it * Ep.FPS_PER_MPS, 1) } ?: return null
+            val forRifle = " for '${firearmName(fid)}'"
+            return when (row.optSN("velocitySource")?.lowercase()) {
+                "measured" -> fps to MV_MEASURED + forRifle
+                "manual" -> fps to MV_MANUAL + forRifle
+                "predicted" -> fps to MV_PREDICTED
+                else -> fps to MV_TRUED + forRifle
+            }
+        }
+
+        /**
+         * The muzzle velocity for ammo from [l] on [rifleId]. Empirical's rifle data for that rifle comes first, unless it
+         * is only a prediction; then the speed on the load itself ([velocityOf], [mvOn]). Null when there is no speed for
+         * this rifle, so the ammo keeps its own.
+         */
+        fun mvAt(l: JSONObject, rifleId: String): Pair<Double, String>? {
+            val fid = epFirearmOf(rifleId)
+            val own = fid?.let { f -> rifleData[f to l.getString("id")]?.let { rowMv(it, f) } }
+            if (own != null && own.second != MV_PREDICTED) return own
+            val base = mvOn(l, velocityOf(l), rifleId)
+            return if (own != null && (base == null || base.second == MV_PREDICTED)) own else base
+        }
+
+        /** A speed Empirical has for [l] on some other firearm than [rifleId]'s, with that firearm's name. */
+        fun foreignMv(l: JSONObject, rifleId: String): Pair<Pair<Double, String>, String>? {
+            val mv = velocityOf(l)
+            if (mv != null && mvOn(l, mv, rifleId) == null) return mv to speedRifleName(l)
+            val here = epFirearmOf(rifleId)
+            for (fid in rifleDataFirearms(l)) {
+                if (fid == here) continue
+                rifleData[fid to l.getString("id")]?.let { rowMv(it, fid) }?.let { return it to firearmName(fid) }
+            }
+            return null
+        }
+
+        /** The zero in one rifle-data row: distance (blank = 100 yd, as in EP) and where the shots land there. */
+        fun zeroOf(row: JSONObject): EpZero? {
+            val x = row.optDN("zeroOffsetXMm")
+            val y = row.optDN("zeroOffsetYMm")
+            val d = row.optDN("zeroDistance")?.takeIf { it > 0 }
+            if (x == null && y == null && d == null) return null
+            val yd = d?.let { if (row.optSN("zeroDistanceUnits")?.lowercase() == "meters") it / YD_M else it } ?: 100.0
+            return EpZero(round(yd, 2), round((y ?: 0.0) / Ep.MM, 3), round((x ?: 0.0) / Ep.MM, 3))
+        }
+
+        /**
+         * [cur] with Empirical's zero for its rifle. New ammo always takes it. Ammo already here takes it only when it
+         * changed in Empirical since the last import (remembered under [ZERO_KEY]), so a zero set in Skyward is kept.
+         */
+        fun zeroed(cur: Load, l: JSONObject, rifleId: String, fresh: Boolean): Load {
+            val z = rifleDataOn(l, rifleId)?.let { zeroOf(it) } ?: return cur.copy(externalIds = cur.externalIds - ZERO_KEY)
+            if (!fresh && cur.externalIds[ZERO_KEY] == z.key) return cur
+            return cur.copy(zeroRangeYd = z.rangeYd, zeroHeightIn = z.heightIn, zeroOffsetIn = z.offsetIn,
+                externalIds = cur.externalIds + (ZERO_KEY to z.key))
         }
 
         fun recipeOf(l: JSONObject): Recipe? {
@@ -412,7 +558,6 @@ object EmpiricalLink {
                     continue
                 }
                 val name = loadTitle(l, bulletId?.let { bulletById(it) }?.name)
-                val mv = velocityOf(l)
                 val notes = l.optSN("notes")
                 val recipe = recipeOf(l)
                 val epIds = epIdsOf(l)
@@ -430,30 +575,74 @@ object EmpiricalLink {
                     return unassignedRifle()
                 }
 
-                if (ex == null) {
-                    val ld = Load(
-                        id = freshId("empirical:load:$lid"), rifleId = derivedRifle(), name = name,
-                        bulletId = bulletId!!, muzzleVelocityFps = mv?.first ?: 0.0, notes = notes ?: "", externalRef = ref,
+                fun rifleName(id: String) = rifles.firstOrNull { it.id == id }?.name ?: "this firearm"
+
+                /** EP's speed for ammo on [rifleId], or null (keep the ammo's own speed) with a note when it belongs to another rifle. */
+                fun mvFor(cur: Load, rifleId: String): Pair<Double, String>? {
+                    val m = mvAt(l, rifleId)
+                    if (m == null) foreignMv(l, rifleId)?.let { (fm, who) ->
+                        if (abs(cur.muzzleVelocityFps - fm.first) > 0.05)
+                            msgs += "Ammo '$name' on '${rifleName(rifleId)}': Empirical's ${fm.first} fps is for '$who', so the muzzle velocity here was kept."
+                    }
+                    return m
+                }
+
+                /** [up] with Empirical's zero for its rifle, and a note when that changed the zero here. */
+                fun withZero(before: Load?, up: Load, fresh: Boolean): Load {
+                    val z = zeroed(up, l, up.rifleId, fresh)
+                    val zero = rifleDataOn(l, up.rifleId)?.let { zeroOf(it) }
+                    if (zero != null && (before == null || before.zeroRangeYd != z.zeroRangeYd || before.zeroHeightIn != z.zeroHeightIn || before.zeroOffsetIn != z.zeroOffsetIn))
+                        msgs += "Ammo '$name' on '${rifleName(up.rifleId)}': zero from Empirical's rifle data, ${zero.text}."
+                    return z
+                }
+
+                fun newLoad(rifleId: String, key: String) {
+                    val m = mvAt(l, rifleId)
+                    val other = if (m == null) foreignMv(l, rifleId) else null
+                    val ld = withZero(null, Load(
+                        id = freshId(key), rifleId = rifleId, name = name,
+                        bulletId = bulletId!!, muzzleVelocityFps = (m ?: other?.first)?.first ?: 0.0, notes = notes ?: "", externalRef = ref,
                         externalIds = epIds, recipe = recipe,
                         zeroConfirmed = false,
-                        muzzleVelocitySource = mv?.second ?: "",
-                    )
+                        muzzleVelocitySource = if (other != null) AmmoCopy.MV_FROM + "'${other.second}' in Empirical Precision" + AmmoCopy.MV_FROM_END
+                            else m?.second ?: "",
+                    ), fresh = true)
                     loads += ld; added++; loadsAdded++
+                    val on = rifleName(rifleId)
                     when {
-                        mv == null -> msgs += "Ammo '$name': Empirical has no muzzle velocity for it; enter one before using it."
-                        mv.second.startsWith(MV_CHRONO) -> msgs += "Ammo '$name': muzzle velocity ${mv.first} fps from chronograph string ${mv.second.removePrefix(MV_CHRONO)}."
-                        else -> msgs += "Ammo '$name': muzzle velocity ${mv.first} fps is Empirical's prediction, not a measurement; confirm it."
+                        other != null -> msgs += "Ammo '$name': Empirical's muzzle velocity ${other.first.first} fps is for '${other.second}', not '$on'; check it in this barrel."
+                        m == null -> msgs += "Ammo '$name' on '$on': Empirical has no muzzle velocity for it; enter one before using it."
+                        m.second.startsWith(MV_CHRONO) -> msgs += "Ammo '$name': muzzle velocity ${m.first} fps from chronograph string ${m.second.removePrefix(MV_CHRONO)}."
+                        m.second == MV_PREDICTED -> msgs += "Ammo '$name' on '$on': muzzle velocity ${m.first} fps is Empirical's prediction, not a measurement; confirm it."
+                        else -> msgs += "Ammo '$name' on '$on': muzzle velocity ${m.first} fps (${m.second})."
+                    }
+                }
+
+                if (ex == null) {
+                    val rifleId = derivedRifle()
+                    newLoad(rifleId, "empirical:load:$lid")
+                    // Empirical keeps rifle data per firearm; Skyward keeps ammo per rifle, so each one gets its own ammo.
+                    if (target == null) for (fid in rifleDataFirearms(l)) {
+                        val rid = firearmRifle[fid] ?: continue
+                        if (rid == rifleId || loads.any { it.externalRef == ref && it.rifleId == rid }) continue
+                        newLoad(rid, "empirical:load:$lid:$fid")
                     }
                 } else {
                     val keepRifle = rifles.any { it.id == ex.rifleId } && ex.rifleId != unassignedId
-                    val up = loadUp(ex, l, name, bulletId, mv, if (keepRifle) ex.rifleId else derivedRifle())
+                    val rifleId = if (keepRifle) ex.rifleId else derivedRifle()
+                    val up = withZero(ex, loadUp(ex, l, name, bulletId, mvFor(ex, rifleId), rifleId), fresh = false)
                     if (up != ex || relinked) { loads[i] = up; updated++; loadsUpdated++ }
                     if (target == null) for (j in loads.indices) {
                         val o = loads[j]
                         if (j == i || o.externalRef != ref) continue
                         val ownBullet = o.bulletId.takeIf { epBullet != null && o.externalIds[Ep.KEY_BULLET] == epBullet && bulletById(it) != null }
-                        val up2 = loadUp(o, l, name, ownBullet ?: bulletId, mv, o.rifleId)
+                        val up2 = withZero(o, loadUp(o, l, name, ownBullet ?: bulletId, mvFor(o, o.rifleId), o.rifleId), fresh = false)
                         if (up2 != o) { loads[j] = up2; updated++; loadsUpdated++ }
+                    }
+                    if (target == null) for (fid in rifleDataFirearms(l)) {
+                        val rid = firearmRifle[fid] ?: continue
+                        if (loads.none { it.externalRef == ref && it.rifleId == rid })
+                            msgs += "Ammo '$name': Empirical has rifle data for it on '${rifleName(rid)}', which has no copy of this ammo here. Copy the ammo to that rifle to use it."
                     }
                 }
             }
@@ -678,10 +867,18 @@ object EmpiricalLink {
                     else loads.firstOrNull { it.externalRef == PREFIX + lid } ?: successors[lid]?.let { prev -> loads.firstOrNull { it.id == prev } }
                 val bm = l.id("bulletId")?.let { bulletMatch(it, ex) }
                 val r = recipeOf(l)
-                val mv = velocityOf(l)
                 val (fid0, guessed) = firearmOf(l)
                 val fid = if (target != null) null else fid0
                 val exRifle = target ?: ex?.let { e -> rifles.firstOrNull { it.id == e.rifleId } }?.takeIf { it.externalRef != UNASSIGNED_REF }
+                val landsOn = exRifle?.id ?: fid?.let { rifleOfFirearm[it] }
+                val landsFirearm = landsOn?.let { epFirearmOf(it) } ?: fid
+                val row = landsFirearm?.let { rifleData[it to lid] }
+                val mv = when {
+                    landsOn != null -> mvAt(l, landsOn) ?: foreignMv(l, landsOn)?.first
+                    else -> row?.let { rowMv(it, landsFirearm) }?.takeIf { it.second != MV_PREDICTED } ?: velocityOf(l) ?: row?.let { rowMv(it, landsFirearm) }
+                }
+                val zero = row?.let { zeroOf(it) }?.let { it.text + " (Empirical's rifle data for '${firearmName(landsFirearm)}')" } ?: ""
+                val alsoOn = if (target != null || ex != null) emptyList() else rifleDataFirearms(l).filter { it != landsFirearm }.map { firearmName(it) }
                 val detail = listOfNotNull(
                     r?.cartridge?.takeIf { it.isNotEmpty() },
                     r?.powder?.takeIf { it.isNotEmpty() }?.let { p -> r.chargeGr?.let { "${BulletCsvFormat.num(round(it, 1))} gr $p" } ?: p },
@@ -696,7 +893,7 @@ object EmpiricalLink {
                     val keepRifle = rifles.any { it.id == e.rifleId } && e.rifleId != unassignedId
                     val rifleId = if (keepRifle) e.rifleId else fid?.let { rifleOfFirearm[it] } ?: unassignedId.takeIf { fid == null }
                     (bulletId != null || epBullet == null) && rifleId != null &&
-                        loadUp(e, l, loadTitle(l, bulletId?.let { bulletById(it) }?.name), bulletId, mv, rifleId) == e
+                        zeroed(loadUp(e, l, loadTitle(l, bulletId?.let { bulletById(it) }?.name), bulletId, mvAt(l, rifleId), rifleId), l, rifleId, fresh = false) == e
                 }
                 LoadItem(
                     epId = lid, title = loadTitle(l, bm?.matched?.name ?: bm?.epName), detail = detail,
@@ -708,6 +905,7 @@ object EmpiricalLink {
                     localRifleId = if (target != null) ex?.rifleId else exRifle?.id ?: fid?.let { rifleOfFirearm[it] },
                     firearmGuessed = target == null && ex == null && guessed,
                     epFirearmId = fid0.takeIf { !guessed },
+                    zero = zero, alsoOn = alsoOn,
                 )
             }
             return Preview(fa, ld, bk.exportedAt)
