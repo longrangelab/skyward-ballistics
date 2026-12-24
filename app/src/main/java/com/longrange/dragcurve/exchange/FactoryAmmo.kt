@@ -90,17 +90,29 @@ object FactoryAmmo {
 
     /** Reads every page, fetching each with [get] (url → body). */
     fun download(get: (String) -> String): Parsed {
-        val bullets = ArrayList<Bullet>()
-        val skipped = ArrayList<String>()
+        val pages = ArrayList<Page>()
         var offset = 0
         var total = Int.MAX_VALUE
         while (offset < total && offset < 20_000) {
-            val p = parsePage(get(pageUrl(offset)), bullets.size)
-            bullets += p.bullets; skipped += p.skipped
+            val p = parsePage(get(pageUrl(offset)), pages.sumOf { it.bullets.size })
+            pages += p
             total = p.total
             if (p.count == 0) break
             offset += p.count
         }
+        return combine(pages)
+    }
+
+    /** The next page's offset after [pages], or null when they hold everything (for fetching one page at a time). */
+    fun nextOffset(pages: List<Page>): Int? {
+        val read = pages.sumOf { it.count }
+        val total = pages.lastOrNull()?.total ?: return 0
+        return if (read < total && pages.last().count > 0 && read < 20_000) read else null
+    }
+
+    fun combine(pages: List<Page>): Parsed {
+        val bullets = pages.flatMap { it.bullets }
+        val skipped = pages.flatMap { it.skipped }
         if (bullets.isEmpty()) throw IllegalArgumentException("Empirical Precision's rimfire database has no ammo this app can use.")
         val msgs = mutableListOf("${bullets.size} factory ammo from Empirical Precision's rimfire database.")
         if (skipped.isNotEmpty()) msgs += "${skipped.size} left out: " + skipped.take(5).joinToString("; ") + if (skipped.size > 5) "…" else "."
