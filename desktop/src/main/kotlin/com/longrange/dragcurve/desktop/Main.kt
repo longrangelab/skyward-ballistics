@@ -59,7 +59,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 
 const val APP_NAME = "Skyward Ballistics"
-const val APP_VERSION = "1.8.0"
+const val APP_VERSION = "1.9.0"
 
 enum class Screen(val title: String, val icon: ImageVector) {
     CALC("Calculator", Icons.Filled.Home),
