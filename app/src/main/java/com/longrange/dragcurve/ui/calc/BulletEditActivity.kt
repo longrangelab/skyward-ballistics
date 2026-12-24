@@ -53,8 +53,10 @@ class BulletEditActivity : CalcActivity() {
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        if (readOnly) menu.add(0, MENU_COPY, 0, "Copy to my bullets")
-        else {
+        if (readOnly) {
+            menu.add(0, MENU_COPY, 0, "Copy to my bullets")
+            if (removable()) menu.add(0, MENU_REMOVE, 1, "Remove from library")
+        } else {
             menuInflater.inflate(R.menu.calc_editor, menu)
             if (!isNew) menu.add(0, MENU_DELETE, 1, R.string.calc_delete)
         }
@@ -76,9 +78,24 @@ class BulletEditActivity : CalcActivity() {
                     finish()
                 } else alert("Bullet in use", "Some ammo still uses this bullet. Change or delete that ammo first.")
             }
+            MENU_REMOVE -> confirmRemove()
             else -> return super.onOptionsItemSelected(item)
         }
         return true
+    }
+
+    private fun removable(): Boolean =
+        store.libraryBullets().any { it.id == b.id } && !com.longrange.dragcurve.exchange.ComponentLibrary.managed(b)
+
+    private fun confirmRemove() {
+        if (store.loads(null).any { it.bulletId == b.id }) return alert("Bullet in use", "Some ammo still uses this bullet. Change or delete that ammo first.")
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle("Remove from library?")
+            .setMessage("\"${BulletSearch.title(b)}\" is removed from this phone's bullet library, and sync removes it from your other devices.")
+            .setPositiveButton("Remove") { _, _ ->
+                if (store.removeLibraryBullet(b.id)) finish()
+                else alert("Bullet in use", "Some ammo still uses this bullet. Change or delete that ammo first.")
+            }
+            .setNegativeButton(android.R.string.cancel, null).show()
     }
 
     private fun render() {
@@ -231,5 +248,6 @@ class BulletEditActivity : CalcActivity() {
         const val EXTRA_RETURN = "returnId"
         private const val MENU_COPY = 101
         private const val MENU_DELETE = 102
+        private const val MENU_REMOVE = 103
     }
 }

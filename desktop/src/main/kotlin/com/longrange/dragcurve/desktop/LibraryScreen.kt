@@ -136,6 +136,13 @@ fun LibraryScreen(st: AppState) {
                             store.saveUserBullet(copy); st.changed()
                             st.tell("Copied", "\"${copy.name}\" is now under My gear > My bullets, where you can change it.")
                         }) { Text("Copy to My bullets") }
+                        if (!com.longrange.dragcurve.exchange.ComponentLibrary.managed(b)) OutlinedButton(onClick = {
+                            if (store.loads(null).any { it.bulletId == b.id }) st.tell("Bullet in use", "Some ammo still uses this bullet. Change or delete that ammo first.")
+                            else st.ask("Remove from library?", "\"${BulletSearch.title(b)}\" is removed from this computer's bullet library, and sync removes it from your other devices.", "Remove") {
+                                if (store.removeLibraryBullet(b.id)) { current = null; st.changed() }
+                                else st.tell("Bullet in use", "Some ammo still uses this bullet. Change or delete that ammo first.")
+                            }
+                        }) { Text("Remove from library") }
                     }
                 }
             }
