@@ -346,7 +346,7 @@ fun LoadEditScreen(route: Route) {
             "Leave them blank to use the main zero below.")
 
         Header("Zero (sight-in)")
-        if (!l.zeroConfirmed) Note("Zero not confirmed. Empirical Precision does not record a zero, so this is the usual 100 yd with no offset. Check it against how the firearm is sighted in, then tap Save.")
+        LoadFlags.zeroNote(l)?.let { Note(it) }
         Group {
             NumberRow("Zero Range", Quantity.DISTANCE, l.zeroRangeYd, { v -> if (v != null && v > 0) st.load = st.load.copy(zeroRangeYd = v) },
                 first = true, sub = "The distance the firearm is sighted in at")
