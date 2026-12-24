@@ -41,7 +41,7 @@ class LoadEditActivity : CalcActivity() {
         val b = id?.let { store.bullet(it) }
         if (res.resultCode == Activity.RESULT_OK && b != null) {
             bullet = b; bulletIsNew = false
-            load = load.copy(bulletId = b.id)
+            load = com.longrange.dragcurve.exchange.FactoryAmmo.withBoxSpeed(load.copy(bulletId = b.id), b, isNew)
             if (load.name.isBlank()) load = load.copy(name = BulletSearch.title(b))
             resetDrag(BcSelection.default(b))
             render()
@@ -81,8 +81,8 @@ class LoadEditActivity : CalcActivity() {
                 }
                 fromLibrary != null -> {
                     bullet = fromLibrary; bulletIsNew = false
-                    load = Load(id = newId("load"), rifleId = rifleId!!, name = BulletSearch.title(fromLibrary),
-                        bulletId = fromLibrary.id, muzzleVelocityFps = 2800.0)
+                    load = com.longrange.dragcurve.exchange.FactoryAmmo.withBoxSpeed(Load(id = newId("load"), rifleId = rifleId!!, name = BulletSearch.title(fromLibrary),
+                        bulletId = fromLibrary.id, muzzleVelocityFps = com.longrange.dragcurve.exchange.FactoryAmmo.NEW_AMMO_FPS), fromLibrary, true)
                     resetDrag(BcSelection.default(fromLibrary))
                 }
                 else -> {
@@ -237,8 +237,9 @@ class LoadEditActivity : CalcActivity() {
                 render()
             }
             if (rowsEditable) {
-                choice("Drag Model", listOf("G1", "G7"), if (editModel == DragModel.G1) 0 else 1) { i ->
-                    editModel = if (i == 0) DragModel.G1 else DragModel.G7
+                val ms = listOf(DragModel.G1, DragModel.G7, DragModel.RA4)
+                choice("Drag Model", ms.map { if (it == DragModel.RA4) "RA4 (rimfire)" else it.name }, ms.indexOf(editModel).takeIf { it >= 0 } ?: 1) { i ->
+                    editModel = ms[i]
                 }
             }
             number("Drag Scale Factor", Quantity.PLAIN, l.dragScaleFactor, { v -> if (v != null && v > 0) load = load.copy(dragScaleFactor = v) },
@@ -260,7 +261,7 @@ class LoadEditActivity : CalcActivity() {
                     custom(DragCurveView(this@LoadEditActivity, b.dragCurve))
                     custom(curveCaption(this@LoadEditActivity, b.dragCurve))
                 }
-                form.note("The measured curve is the most accurate drag model for this bullet.")
+                form.note(BcSelection.curveNote(b))
             }
             src == DragSource.AUTO -> {
                 form.header("Seasonal BC rows")
@@ -461,7 +462,7 @@ class LoadEditActivity : CalcActivity() {
     private fun useBullet(b: Bullet, keepDrag: Boolean) {
         val keep = keepDrag && src in BcSelection.choices(b)
         bullet = b; bulletIsNew = false
-        load = load.copy(bulletId = b.id)
+        load = com.longrange.dragcurve.exchange.FactoryAmmo.withBoxSpeed(load.copy(bulletId = b.id), b, isNew)
         if (!keep) resetDrag(BcSelection.default(b))
         else if (src != DragSource.CUSTOM) resetDrag(src)
         render()

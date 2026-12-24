@@ -746,6 +746,7 @@ object EmpiricalLink {
                 val grid = if (m != null && m.length() == f7.length()) DoubleArray(m.length()) { m.getDouble(it) }
                     else master?.grid?.takeIf { it.size == f7.length() } ?: Ep.MACH_GRID.takeIf { it.size == f7.length() }
                 if (grid != null) curve = Ep.fromEpDrag(grid, DoubleArray(f7.length()) { f7.getDouble(it) }, drag.optDN("g7BC") ?: g7, Ep.sd(wt, dia.first))
+                        .takeIf { com.longrange.dragcurve.engine.DragCheck.curve(it) == null } ?: emptyList()
             }
             return BulletInfo(
                 epId = epId, maker = makerName(r.optSN("manufacturerId")),

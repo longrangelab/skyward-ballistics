@@ -4,6 +4,7 @@ import android.content.Context
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.longrange.dragcurve.exchange.ComponentLibrary
 import com.longrange.dragcurve.exchange.EpCatalog
+import com.longrange.dragcurve.exchange.FactoryAmmo
 import com.longrange.dragcurve.exchange.LibraryIngest
 import com.longrange.dragcurve.model.ImportReport
 import java.util.concurrent.Executors
@@ -28,17 +29,20 @@ object ComponentLibraryUi {
 
     data class Status(
         val installed: Boolean, val bullets: Int, val catalog: EpCatalog, val autoUpdate: Boolean,
-        val checkedAt: Long, val updatedAt: Long, val lastError: String,
+        val checkedAt: Long, val updatedAt: Long, val lastError: String, val factoryAmmo: Int = 0,
     ) {
-        val counts: String get() = ComponentLibrary.counts(bullets, catalog)
+        val counts: String get() = ComponentLibrary.counts(bullets, catalog) +
+            if (factoryAmmo > 0) " · " + "%,d factory ammo".format(java.util.Locale.US, factoryAmmo) else ""
     }
 
     fun status(c: Context): Status {
         val store = Stores.get(c)
         val p = prefs(c)
-        val n = store.libraryBullets().count { it.collection == ComponentLibrary.COLLECTION && it.replacedBy.isEmpty() }
+        val lib = store.libraryBullets().filter { it.replacedBy.isEmpty() }
+        val n = lib.count { it.collection == ComponentLibrary.COLLECTION }
         return Status(n > 0, n, EpCatalog.fromJson(store.componentCatalog()), p.getBoolean(K_AUTO, false),
-            p.getLong(K_CHECKED, 0L), p.getLong(K_UPDATED, 0L), p.getString(K_ERROR, "").orEmpty())
+            p.getLong(K_CHECKED, 0L), p.getLong(K_UPDATED, 0L), p.getString(K_ERROR, "").orEmpty(),
+            lib.count { it.collection == FactoryAmmo.COLLECTION })
     }
 
     fun setAutoUpdate(c: Context, on: Boolean) = prefs(c).edit().putBoolean(K_AUTO, on).apply()
@@ -55,6 +59,7 @@ object ComponentLibraryUi {
         MaterialAlertDialogBuilder(a).setTitle("Download the component library?")
             .setMessage("A free library from Empirical Precision, to get you started:\n\n" +
                 "•  about 2,200 bullets with their G7 BCs, some with measured drag curves\n" +
+                "•  about 250 factory rimfire ammo (.22 LR, .22 WMR, .17 HMR…) with their RA4 BCs and box speeds\n" +
                 "•  powders, primers, case makers and cartridge names for your reloading recipes\n\n" +
                 "It is about 2 MB, downloaded from db.empiricalprecision.com. Nothing about you is sent. " +
                 "Skyward then checks for a newer copy about once a week; ammo you have set up never changes without you.\n\n" +
@@ -105,7 +110,29 @@ object ComponentLibraryUi {
 
     class Outcome(val report: ImportReport?, val counts: String)
 
+    /** Factory ammo is small, so it is fetched whole on every check; a failure there leaves the rest of the update alone. */
+    private fun updateFactoryAmmo(c: Context): ImportReport? = try {
+        val parsed = FactoryAmmo.download { url -> LibraryIngest.decode(LibraryIngest.fetch(url).bytes ?: throw IllegalStateException("no data")) }
+        val rep = FactoryAmmo.apply(Stores.get(c), parsed)
+        if (rep.added + rep.updated + rep.renamed + rep.deleted == 0) null else rep
+    } catch (e: Exception) {
+        ImportReport(0, 0, 0, 0, listOf("Factory ammo couldn't be downloaded this time: ${e.message ?: e.javaClass.simpleName}"))
+    }
+
+    private fun merged(a: ImportReport?, b: ImportReport?): ImportReport? = when {
+        a == null -> b
+        b == null -> a
+        else -> ImportReport(a.added + b.added, a.updated + b.updated, a.renamed + b.renamed, a.skipped + b.skipped,
+            a.messages + b.messages, a.deleted + b.deleted)
+    }
+
     private fun update(c: Context, force: Boolean): Outcome {
+        val fa = updateFactoryAmmo(c)
+        val o = updateMaster(c, force)
+        return Outcome(merged(o.report, fa), status(c).counts)
+    }
+
+    private fun updateMaster(c: Context, force: Boolean): Outcome {
         val p = prefs(c)
         val store = Stores.get(c)
         val have = status(c)
@@ -133,6 +160,7 @@ object ComponentLibraryUi {
 
     fun remove(c: Context): Boolean {
         if (!ComponentLibrary.remove(Stores.get(c))) return false
+        FactoryAmmo.remove(Stores.get(c))
         prefs(c).edit().remove(K_HASH).remove(K_ETAG).remove(K_LAST_MODIFIED).remove(K_UPDATED).remove(K_ERROR).putBoolean(K_AUTO, false).apply()
         return true
     }

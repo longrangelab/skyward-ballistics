@@ -1,6 +1,7 @@
 package com.longrange.dragcurve.model
 
-enum class DragModel { G1, G7, CUSTOM }
+/** RA4 is the rimfire standard (the .22 LR reference projectile); its BC is read like a G1 or G7 one. */
+enum class DragModel { G1, G7, CUSTOM, RA4 }
 
 enum class TwistDirection { RIGHT, LEFT }
 

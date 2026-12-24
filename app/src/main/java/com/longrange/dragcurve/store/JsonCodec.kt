@@ -115,9 +115,13 @@ object JsonCodec {
             .put("weightGr", b.weightGr)
             .putOpt2("lengthIn", b.lengthIn)
             .putOpt2("noseLengthIn", b.noseLengthIn)
-            .put("dragModel", b.dragModel.name)
             .put("bcPoints", bcPoints(b.bcPoints))
-            .put("dragCurve", JSONArray().also { a -> b.dragCurve.forEach { a.put(cdPoint(it)) } })
+        // Versions before 1.9 don't know RA4 and would fly its BC as a G7 one. They get the RA4 bullet as the
+        // drag curve its BC stands for, which they fly the same; "bcModel" tells newer versions it is RA4.
+        val compat = if (b.dragModel == DragModel.RA4 && b.dragCurve.isEmpty()) ra4Curve(b) else emptyList()
+        if (compat.size >= 2) o.put("dragModel", DragModel.CUSTOM.name).put("bcModel", DragModel.RA4.name)
+        else o.put("dragModel", b.dragModel.name)
+        o.put("dragCurve", JSONArray().also { a -> (if (compat.size >= 2) compat else b.dragCurve).forEach { a.put(cdPoint(it)) } })
         if (b.seasonalBcPoints.isNotEmpty()) {
             val s = JSONObject()
             b.seasonalBcPoints.forEach { (k, v) -> s.put(k, bcPoints(v)) }
@@ -135,8 +139,21 @@ object JsonCodec {
             .putStamp(b.updatedAt)
     }
 
+    /** The Cd curve an RA4 bullet's BC rows stand for, each Mach read with the row for its speed (at 59°F). */
+    fun ra4Curve(b: Bullet): List<CdPoint> {
+        val rows = b.bcPoints.filter { it.bc > 0 }.sortedByDescending { it.minVelFps }
+        if (rows.isEmpty() || !(b.weightGr > 0) || !(b.diameterIn > 0)) return emptyList()
+        val ref = com.longrange.dragcurve.engine.DragTables.curveFor(DragModel.RA4, 1.0, b.weightGr, b.diameterIn)
+        return ref.map { p ->
+            val v = p.mach * 1116.45
+            val bc = rows.firstOrNull { v >= it.minVelFps }?.bc ?: rows.last().bc
+            CdPoint(p.mach, Math.round(p.cd / bc * 100000.0) / 100000.0)
+        }
+    }
+
     fun bullet(o: JSONObject): Bullet {
         val d = Bullet(id = "", name = "", diameterIn = 0.0, weightGr = 0.0)
+        val ra4 = o.optSN("bcModel").equals(DragModel.RA4.name, ignoreCase = true)
         val seasonal = LinkedHashMap<String, List<BcPoint>>()
         o.optJSONObject("seasonalBcPoints")?.let { s ->
             val it = s.keys()
@@ -150,9 +167,9 @@ object JsonCodec {
             weightGr = o.reqD("weightGr", "bullet"),
             lengthIn = o.optDN("lengthIn"),
             noseLengthIn = o.optDN("noseLengthIn"),
-            dragModel = o.optEnum("dragModel", d.dragModel),
+            dragModel = if (ra4) DragModel.RA4 else o.optEnum("dragModel", d.dragModel),
             bcPoints = bcPoints(o.optJSONArray("bcPoints")),
-            dragCurve = o.optJSONArray("dragCurve").objects().map { cdPoint(it) },
+            dragCurve = if (ra4) emptyList() else o.optJSONArray("dragCurve").objects().map { cdPoint(it) },
             seasonalBcPoints = seasonal,
             caliber = o.optS("caliber", d.caliber),
             category = o.optS("category", d.category),
