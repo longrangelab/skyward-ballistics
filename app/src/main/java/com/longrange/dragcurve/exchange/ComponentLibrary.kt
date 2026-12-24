@@ -12,6 +12,9 @@ object ComponentLibrary {
     const val TITLE = "Empirical Precision component library"
     const val CREDIT = "Component data from Empirical Precision (empiricalprecision.com), published under the Apache License 2.0."
 
+    /** Bullets the component library or factory ammo downloads keep up to date: removing one would only bring it back at the next update. */
+    fun managed(b: Bullet): Boolean = b.collection == COLLECTION || b.collection == FactoryAmmo.COLLECTION
+
     const val CHECK_EVERY_MS = 7L * 24 * 60 * 60 * 1000
 
     data class Parsed(val bullets: List<Bullet>, val catalog: EpCatalog, val messages: List<String>) {

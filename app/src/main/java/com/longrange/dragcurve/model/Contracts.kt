@@ -66,6 +66,8 @@ interface ProfileStore {
     fun importBulletLibrary(libs: Libraries): ImportReport { throw UnsupportedOperationException("importBulletLibrary") }
     fun updateLibraryCollection(collection: String, bullets: List<Bullet>): ImportReport { throw UnsupportedOperationException("updateLibraryCollection") }
     fun dropReplacedLibraryBullet(id: String): Boolean = false
+    /** Removes one library bullet that no ammo uses, and records it so sync removes it everywhere. */
+    fun removeLibraryBullet(id: String): Boolean = false
     fun componentCatalog(): String? = null
     fun saveComponentCatalog(json: String?) {}
     fun clearBulletLibrary(): Boolean = false

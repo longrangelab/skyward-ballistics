@@ -1,5 +1,6 @@
 package com.longrange.dragcurve.exchange
 
+import com.longrange.dragcurve.engine.DragCheck
 import com.longrange.dragcurve.model.Bullet
 import com.longrange.dragcurve.model.ImportReport
 import com.longrange.dragcurve.model.Libraries
@@ -33,8 +34,11 @@ object LibraryFiles {
         }
     }
 
-    fun parse(format: LibraryFormat, text: String): ImportResult =
-        if (format is DetailedImport) format.importDetailed(text) else ImportResult(format.import(text))
+    fun parse(format: LibraryFormat, text: String): ImportResult {
+        val res = if (format is DetailedImport) format.importDetailed(text) else ImportResult(format.import(text))
+        val (bullets, msgs) = DragCheck.clean(res.libs.bullets, res.libs.loads.map { it.bulletId }.toSet())
+        return if (msgs.isEmpty()) res else res.copy(libs = res.libs.copy(bullets = bullets), messages = res.messages + msgs)
+    }
 
     fun importInto(store: ProfileStore, format: LibraryFormat, text: String): ImportReport = importResult(store, parse(format, text))
 

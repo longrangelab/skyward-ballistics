@@ -347,7 +347,8 @@ abstract class ImportExportActivity : CalcActivity() {
             "the bullet list shows it once with the best data first (your own, then a drag curve, then several BCs, then one BC); press and hold it to choose another source. " +
             "Ammo keeps the bullet data it was set up with: when a library update changes that bullet, the ammo says newer data is available and you switch when you are ready. " +
             "A library that some ammo uses can't be removed.")
-        val library = store.libraryBullets().filter { it.replacedBy.isEmpty() && it.collection != com.longrange.dragcurve.exchange.ComponentLibrary.COLLECTION }
+        val library = store.libraryBullets().filter { it.replacedBy.isEmpty() && it.collection != com.longrange.dragcurve.exchange.ComponentLibrary.COLLECTION &&
+            it.collection != com.longrange.dragcurve.exchange.FactoryAmmo.COLLECTION }
         val main = library.filter { it.collection.isEmpty() }
         form.group {
             val imported = main.maxOfOrNull { it.updatedAt }?.takeIf { it > 0 }
@@ -399,7 +400,7 @@ abstract class ImportExportActivity : CalcActivity() {
         form.header("Component library")
         form.group {
             if (!s.installed) {
-                nav("Download the component library", "", sub = "Free from Empirical Precision: about 2,200 bullets with G7 BCs, plus powders, primers, " +
+                nav("Download the component library", "", sub = "Free from Empirical Precision: about 2,200 bullets with G7 BCs, about 250 factory rimfire ammo with RA4 BCs, plus powders, primers, " +
                     "case makers and cartridge names for reloading recipes. About 2 MB.") {
                     ComponentLibraryUi.setAutoUpdate(this@ImportExportActivity, true)
                     ComponentLibraryUi.download(this@ImportExportActivity) { render() }
@@ -411,6 +412,11 @@ abstract class ImportExportActivity : CalcActivity() {
                     startActivity(Intent(this@ImportExportActivity, BulletLibraryActivity::class.java)
                         .putExtra(BulletLibraryActivity.EXTRA_FILTER, 1)
                         .putExtra(BulletLibraryActivity.EXTRA_QUERY, com.longrange.dragcurve.exchange.ComponentLibrary.COLLECTION))
+                }
+                if (s.factoryAmmo > 0) nav("Factory ammo", "${s.factoryAmmo}", sub = "Rimfire ammo from Empirical Precision's rimfire database, each listed as its own bullet with its RA4 BC and box speed. Search by cartridge (22lr) or brand · tap to browse") {
+                    startActivity(Intent(this@ImportExportActivity, BulletLibraryActivity::class.java)
+                        .putExtra(BulletLibraryActivity.EXTRA_FILTER, 1)
+                        .putExtra(BulletLibraryActivity.EXTRA_QUERY, com.longrange.dragcurve.exchange.FactoryAmmo.COLLECTION))
                 }
                 switch("Update automatically", s.autoUpdate, sub = "About once a week, when there is a newer copy. Ammo you have set up never changes without you.") { on ->
                     ComponentLibraryUi.setAutoUpdate(this@ImportExportActivity, on)

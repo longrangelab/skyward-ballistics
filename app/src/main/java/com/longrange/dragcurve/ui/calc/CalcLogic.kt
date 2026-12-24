@@ -95,6 +95,23 @@ object BcSelection {
 
     fun hasCurve(b: Bullet) = b.dragCurve.size >= 2
 
+    /** Why the bullet's curve can't be a real bullet's (see DragCheck), or null. */
+    fun curveProblem(b: Bullet): String? = com.longrange.dragcurve.engine.DragCheck.curve(b.dragCurve)
+
+    /** The note under a bullet's measured curve in the ammo editor. */
+    fun curveNote(b: Bullet): String = curveProblem(b)?.let {
+        "⚠ This drag curve can't be right. $it Choose the bullet's BC rows or enter your own instead, or replace the bullet."
+    } ?: "The measured curve is the most accurate drag model for this bullet."
+
+    /** Why the drag data this ammo flies on can't be right, or null. */
+    fun problem(load: Load, b: Bullet): String? {
+        val src = detect(load, b)
+        if (src == DragSource.CURVE) return curveProblem(b)
+        val rows = load.bcPointsOverride ?: b.bcPoints
+        val model = (load.dragModelOverride ?: b.dragModel).takeIf { it != DragModel.CUSTOM } ?: DragModel.G7
+        return com.longrange.dragcurve.engine.DragCheck.bcRows(model, rows, b.weightGr, b.diameterIn)
+    }
+
     fun choices(b: Bullet): List<DragSource> = buildList {
         if (hasCurve(b)) add(DragSource.CURVE)
         if (b.bcPoints.isNotEmpty()) add(DragSource.BULLET)
@@ -106,7 +123,7 @@ object BcSelection {
         add(DragSource.CUSTOM)
     }
 
-    fun default(b: Bullet): DragSource = if (hasCurve(b)) DragSource.CURVE
+    fun default(b: Bullet): DragSource = if (hasCurve(b) && curveProblem(b) == null) DragSource.CURVE
         else if (b.bcPoints.isNotEmpty()) DragSource.BULLET else DragSource.CUSTOM
 
     fun seasonFor(tempF: Double): String = when {
@@ -188,17 +205,32 @@ object BcSelection {
 }
 
 object BulletSearch {
-    fun haystack(b: Bullet): String = listOf(
-        b.maker, b.name, b.caliber, b.category, b.collection,
-        Num.trim(b.weightGr, 1) + "gr", Num.trim(b.weightGr, 1) + " gr",
-        Num.trim(b.diameterIn, 3), b.dragModel.name,
-    ).joinToString(" ").lowercase()
+    /** Lower case with spaces, dots and dashes gone, so ".22 LR", "22 lr" and "22LR" all read "22lr". */
+    fun compact(s: String) = s.lowercase().replace(Regex("[\\s.\\-_/]+"), "")
+
+    /** Other names shooters search cartridges by. */
+    private val ALIASES = listOf(
+        "22lr" to "22 long rifle", "22wmr" to "22 magnum 22 mag 22 win mag", "17hmr" to "17 hornady magnum",
+        "17hm2" to "17 mach 2", "22short" to "22 s", "22long" to "22 l",
+    )
+
+    fun haystack(b: Bullet): String {
+        val base = listOf(
+            b.maker, b.name, b.caliber, b.category, b.collection,
+            Num.trim(b.weightGr, 1) + "gr", Num.trim(b.weightGr, 1) + " gr",
+            Num.trim(b.diameterIn, 3), b.dragModel.name,
+        ).joinToString(" ").lowercase()
+        val cal = compact(b.caliber)
+        val aliases = ALIASES.filter { it.first == cal }.joinToString(" ") { it.second }
+        return "$base $cal $aliases"
+    }
 
     fun matches(b: Bullet, query: String): Boolean {
         val tokens = query.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
         if (tokens.isEmpty()) return true
         val h = haystack(b)
-        return tokens.all { h.contains(it) }
+        val hc = compact(h)
+        return tokens.all { h.contains(it) || hc.contains(compact(it)) } || hc.contains(compact(query))
     }
 
     fun sourceLabel(b: Bullet): String = when {
@@ -232,15 +264,18 @@ object LoadFlags {
     const val MV_PREDICTED = "Muzzle velocity not measured"
     const val MV_OTHER_FIREARM = "Muzzle velocity from another firearm"
     const val NEWER_BULLET_DATA = "Newer bullet data available"
+    const val BAD_DRAG = "Drag data can't be right"
 
     fun mvNeeded(l: Load) = l.muzzleVelocityFps < 300
 
     fun list(l: Load, bullet: Bullet? = null): List<String> = buildList {
         if (mvNeeded(l)) add(MV_NEEDED)
-        else if (l.muzzleVelocitySource == com.longrange.dragcurve.exchange.EmpiricalLink.MV_PREDICTED) add(MV_PREDICTED)
+        else if (l.muzzleVelocitySource == com.longrange.dragcurve.exchange.EmpiricalLink.MV_PREDICTED ||
+            l.muzzleVelocitySource == com.longrange.dragcurve.exchange.FactoryAmmo.MV_BOX) add(MV_PREDICTED)
         else if (com.longrange.dragcurve.exchange.AmmoCopy.mvFromOther(l)) add(MV_OTHER_FIREARM)
         if (!l.zeroConfirmed) add(ZERO)
         if (bullet != null && bullet.replacedBy.isNotEmpty()) add(NEWER_BULLET_DATA)
+        if (bullet != null && BcSelection.problem(l, bullet) != null) add(BAD_DRAG)
     }
 
     /** The note above the ammo's zero while it is not confirmed: where the zero came from. Null once confirmed. */

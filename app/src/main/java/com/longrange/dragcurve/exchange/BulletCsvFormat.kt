@@ -118,7 +118,7 @@ object BulletCsvFormat : LibraryFormat, DetailedImport {
             val named = DragModel.values().firstOrNull { it.name.equals(s(cModel), ignoreCase = true) }
             var model = named ?: when { g7 != null -> DragModel.G7; g1 != null -> DragModel.G1; curve.size >= 2 && bcRows.isEmpty() && d(cBc) == null -> DragModel.CUSTOM; else -> DragModel.G7 }
             if (bcRows.isEmpty()) {
-                val one = when (model) { DragModel.G1 -> g1 ?: d(cBc); DragModel.G7 -> g7 ?: d(cBc); DragModel.CUSTOM -> g7 ?: d(cBc) }
+                val one = when (model) { DragModel.G1 -> g1 ?: d(cBc); DragModel.G7 -> g7 ?: d(cBc); DragModel.CUSTOM -> g7 ?: d(cBc); DragModel.RA4 -> d(cBc) }
                 if (one != null && one > 0) bcRows = listOf(BcPoint(one, 0.0))
             }
             if (model == DragModel.CUSTOM && curve.size < 2) model = DragModel.G7

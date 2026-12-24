@@ -402,8 +402,9 @@ private fun AmmoEditor(st: AppState, initial: Load, rifles: List<Rifle>, onSaved
             if (b != null) {
                 val choices = BcSelection.choices(b)
                 Dropdown("Drag data to use", src, choices, { it.label }, { src = it }, Modifier.fillMaxWidth())
+                if (src == DragSource.CURVE) Note(BcSelection.curveNote(b))
                 if (src == DragSource.CUSTOM) {
-                    Choice(listOf(DragModel.G7, DragModel.G1), customModel, { it.name }, { customModel = it })
+                    Choice(listOf(DragModel.G7, DragModel.G1, DragModel.RA4), customModel, { if (it == DragModel.RA4) "RA4 (rimfire)" else it.name }, { customModel = it })
                     BcRowsEditor(rows, { rows = it; rowsError = null }, fmt, rowsError)
                 }
             }
@@ -413,7 +414,7 @@ private fun AmmoEditor(st: AppState, initial: Load, rifles: List<Rifle>, onSaved
                 Text("Copied from another firearm, with that firearm's zero and muzzle velocity. Check both on this firearm, then press Save.",
                     color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             FieldRow {
-                NumberField("Muzzle velocity", l.muzzleVelocityFps, { v -> bad.num("mv", v, { it in 300.0..5000.0 }, "Enter the muzzle velocity") { l = l.copy(muzzleVelocityFps = it) } },
+                NumberField("Muzzle velocity", l.muzzleVelocityFps, { v -> bad.num("mv", v, { it in 300.0..5000.0 }, "Enter the muzzle velocity") { if (it != l.muzzleVelocityFps) l = l.copy(muzzleVelocityFps = it, muzzleVelocitySource = "") } },
                     Modifier.weight(1f), fmt, Quantity.VELOCITY, error = bad.err("mv"))
                 NumberField("Zero distance", l.zeroRangeYd, { v -> bad.num("zero", v, { it in 10.0..1500.0 }, "Enter the distance you zeroed at") { l = l.copy(zeroRangeYd = it) } },
                     Modifier.weight(1f), fmt, Quantity.DISTANCE, error = bad.err("zero"))
@@ -471,7 +472,7 @@ private fun AmmoEditor(st: AppState, initial: Load, rifles: List<Rifle>, onSaved
     if (picking) BulletPicker(st, onPick = { b ->
         picking = false
         bullet = b
-        l = l.copy(bulletId = b.id, name = l.name.ifBlank { BulletSearch.title(b) })
+        l = com.longrange.dragcurve.exchange.FactoryAmmo.withBoxSpeed(l.copy(bulletId = b.id, name = l.name.ifBlank { BulletSearch.title(b) }), b, isNew)
         src = BcSelection.default(b)
         customModel = b.dragModel.takeIf { it != DragModel.CUSTOM } ?: DragModel.G7
         rows = editRows(b.bcPoints)
@@ -534,7 +535,7 @@ private fun BulletEditor(st: AppState, initial: Bullet, onSaved: (Bullet) -> Uni
     var rowsError by remember { mutableStateOf<String?>(null) }
     var lengthText by remember { mutableStateOf(initial.lengthIn) }
     val bad = remember { Bad() }
-    val models = buildList { add(DragModel.G7); add(DragModel.G1); if (initial.dragCurve.size >= 2) add(DragModel.CUSTOM) }
+    val models = buildList { add(DragModel.G7); add(DragModel.G1); add(DragModel.RA4); if (initial.dragCurve.size >= 2) add(DragModel.CUSTOM) }
     ScrollColumn(Modifier.fillMaxSize()) {
         Text(if (isNew) "New bullet" else BulletSearch.title(b), style = MaterialTheme.typography.titleLarge)
         Section("Bullet") {
@@ -555,10 +556,12 @@ private fun BulletEditor(st: AppState, initial: Bullet, onSaved: (Bullet) -> Uni
             }
         }
         Section("Ballistic coefficient") {
-            Dropdown("Drag model", b.dragModel, models, { if (it == DragModel.CUSTOM) "Measured drag curve (${initial.dragCurve.size} points)" else it.name }, { b = b.copy(dragModel = it) }, Modifier.width(320.dp))
-            if (b.dragModel == DragModel.CUSTOM) Note("This bullet flies on its measured drag curve. Switch to G7 or G1 to use BC rows instead.")
-            else {
-                Note("G7 suits long boat-tail match bullets; G1 is what most boxes print. Use the model your BC is for.")
+            Dropdown("Drag model", b.dragModel, models, { when (it) { DragModel.CUSTOM -> "Measured drag curve (${initial.dragCurve.size} points)"; DragModel.RA4 -> "RA4 (rimfire)"; else -> it.name } }, { b = b.copy(dragModel = it) }, Modifier.width(320.dp))
+            if (b.dragModel == DragModel.CUSTOM) {
+                Note("This bullet flies on its measured drag curve. Switch to G7, G1 or RA4 to use BC rows instead.")
+                BcSelection.curveProblem(initial)?.let { Note("⚠ This drag curve can't be right. $it") }
+            } else {
+                Note("G7 suits long boat-tail match bullets; G1 is what most boxes print; RA4 is the rimfire standard. Use the model your BC is for.")
                 BcRowsEditor(rows, { rows = it; rowsError = null }, fmt, rowsError)
             }
         }
