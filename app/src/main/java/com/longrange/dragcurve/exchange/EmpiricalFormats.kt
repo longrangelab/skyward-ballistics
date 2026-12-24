@@ -1,5 +1,6 @@
 package com.longrange.dragcurve.exchange
 
+import com.longrange.dragcurve.engine.DragCheck
 import com.longrange.dragcurve.engine.DragTables
 import com.longrange.dragcurve.model.BcPoint
 import com.longrange.dragcurve.model.Bullet
@@ -116,18 +117,25 @@ object Ep {
 
     data class EpDrag(val f7: DoubleArray, val g7BC: Double, val g1BC: Double)
 
+    /**
+     * EP keeps a curve as a G7 BC (its level) and a form factor against G7 at each Mach of its grid (its shape).
+     * The form factor, not the Cd, is held flat past the curve's ends, so the curve's shape follows G7 there.
+     * The level is the G7-weighted mean form factor over Mach 1.35-2.7, where EP anchors its own curves, or over
+     * the curve's own span when the curve doesn't reach that band (a subsonic or rimfire curve).
+     */
     fun toEpDrag(curve: List<CdPoint>, sdLbIn2: Double): EpDrag {
         val pts = curve.sortedBy { it.mach }
         val xs = pts.map { it.mach }.toDoubleArray()
-        val ys = pts.map { it.cd }.toDoubleArray()
-        val cd = MACH_GRID.map { interp(xs, ys, it) }
-        val i = DoubleArray(MACH_GRID.size) { cd[it] / g7Ref(MACH_GRID[it]) }
+        val fs = pts.map { it.cd / g7Ref(it.mach) }.toDoubleArray()
+        val i = DoubleArray(MACH_GRID.size) { interp(xs, fs, MACH_GRID[it]) }
+        val lo0 = maxOf(1.35, xs.first()); val hi0 = minOf(2.7, xs.last())
+        val (lo, hi) = if (hi0 - lo0 >= 0.2) lo0 to hi0 else xs.first() to xs.last()
         var a = 0.0; var o = 0.0
-        val steps = (1.35 / 0.05).roundToInt() + 1
+        val steps = maxOf(2, ((hi - lo) / 0.05).roundToInt() + 1)
         for (t in 0 until steps) {
-            val m = 1.35 + t * 0.05
+            val m = lo + (hi - lo) * t / (steps - 1)
             val w = g7Ref(m) * m
-            a += interp(MACH_GRID, i, m) * w
+            a += interp(xs, fs, m) * w
             o += w
         }
         val c = a / o
@@ -352,20 +360,23 @@ class EmpiricalSessionFormat : LibraryFormat {
                 .put("diameterId", diameterId(b.diameterIn))
                 .put("name", b.name)
                 .put("physis", physis)
-            if (b.dragCurve.size >= 2) {
-                val d = Ep.toEpDrag(b.dragCurve, sd)
+            val ra4 = b.dragModel == DragModel.RA4 && b.dragCurve.size < 2
+            val curve = if (ra4) Ep.representativeBc(b.bcPoints)?.let { DragTables.curveFor(DragModel.RA4, it, b.weightGr, b.diameterIn) }.orEmpty()
+                else DragCheck.usableCurve(b)
+            if (curve.size >= 2) {
+                val d = Ep.toEpDrag(curve, sd)
                 val drag = JSONObject()
                     .put("g7BC", Ep.round5(d.g7BC)).put("g1BC", Ep.round5(d.g1BC))
-                    .put("shape", if (b.source == "library") "measured" else "edited")
+                    .put("shape", if (b.source == "library" && !ra4) "measured" else "edited")
                     .put("g1ToG7", Ep.G1_TO_G7)
                     .put("f7", JSONArray().also { a -> d.f7.forEach { a.put(Ep.round5(it)) } })
-                if (b.source == "library") drag.put("source", "measured")
+                if (b.source == "library" && !ra4) drag.put("source", "measured")
                 o.put("ballistics", JSONObject().put("g1BC", Ep.round5(d.g1BC)).put("g7BC", Ep.round5(d.g7BC)))
                 o.put("drag", drag)
                 anyDrag = true
             } else {
                 val rep = Ep.representativeBc(b.bcPoints)
-                if (rep == null || b.dragModel == DragModel.CUSTOM) {
+                if (rep == null) {
                     notes += "Bullet '${b.name}' has no BC rows or drag curve, so EP cannot fly it until you give it a BC."
                 } else {
                     val (g1, g7) = if (b.dragModel == DragModel.G1) rep to rep * Ep.G1_TO_G7 else rep / Ep.G1_TO_G7 to rep

@@ -103,7 +103,9 @@ class BulletEditActivity : CalcActivity() {
         if (b.dragCurve.size >= 2) {
             form.header("Measured drag curve")
             form.group { custom(DragCurveView(this@BulletEditActivity, b.dragCurve)); custom(curveCaption(this@BulletEditActivity, b.dragCurve)) }
+            BcSelection.curveProblem(b)?.let { form.note("⚠ This drag curve can't be right. $it") }
         }
+        com.longrange.dragcurve.engine.DragCheck.bullet(b).rows?.let { form.note("⚠ These BC rows can't be right. $it") }
         if (b.bcPoints.isNotEmpty()) {
             form.header("All-season BC rows (${b.dragModel.takeIf { it != DragModel.CUSTOM } ?: DragModel.G7})")
             form.group { info("BC  ≥ min vel", bcRowsText(b.bcPoints, settings)) }
@@ -158,15 +160,16 @@ class BulletEditActivity : CalcActivity() {
                 sub = "Tip to where the bullet reaches full diameter. Kept for reference; the calculation doesn't use it")
         }
         val hasCurve = b.dragCurve.size >= 2
-        val models = if (hasCurve) listOf(DragModel.CUSTOM, DragModel.G1, DragModel.G7) else listOf(DragModel.G1, DragModel.G7)
-        val names = models.map { if (it == DragModel.CUSTOM) "Measured drag curve" else it.name }
+        val models = (if (hasCurve) listOf(DragModel.CUSTOM) else emptyList()) + listOf(DragModel.G1, DragModel.G7, DragModel.RA4)
+        val names = models.map { when (it) { DragModel.CUSTOM -> "Measured drag curve"; DragModel.RA4 -> "RA4 (rimfire)"; else -> it.name } }
         form.header("Drag model")
         form.group {
             choice("Drag model", names, models.indexOf(b.dragModel).coerceAtLeast(0),
-                sub = "The kind of BC printed on the box: G1 or G7") { i -> b = b.copy(dragModel = models[i]); render() }
+                sub = "The kind of BC printed on the box: G1, G7, or RA4 for rimfire") { i -> b = b.copy(dragModel = models[i]); render() }
         }
         if (b.dragModel == DragModel.CUSTOM && hasCurve) {
             form.group { custom(DragCurveView(this@BulletEditActivity, b.dragCurve)); custom(curveCaption(this@BulletEditActivity, b.dragCurve)) }
+            BcSelection.curveProblem(b)?.let { form.note("⚠ This drag curve can't be right. $it Switch to G1, G7 or RA4 and enter the BC.") }
         }
         form.header("Ballistic coefficient (BC)")
         var bcMessage: android.widget.TextView? = null

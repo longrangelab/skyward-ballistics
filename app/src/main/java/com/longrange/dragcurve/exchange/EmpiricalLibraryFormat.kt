@@ -1,5 +1,6 @@
 package com.longrange.dragcurve.exchange
 
+import com.longrange.dragcurve.engine.DragCheck
 import com.longrange.dragcurve.model.BcPoint
 import com.longrange.dragcurve.model.Bullet
 import com.longrange.dragcurve.model.CdPoint
@@ -34,6 +35,7 @@ object EmpiricalLibraryFormat : LibraryFormat, DetailedImport {
         val master = EpMaster.parse(text)
         val out = ArrayList<Bullet>()
         var noBc = 0; var noSize = 0; var curves = 0
+        val badCurves = ArrayList<String>()
         var order = 0
         for ((epId, r) in master.bullets) {
             val ph = r.optJSONObject("physis")
@@ -54,6 +56,7 @@ object EmpiricalLibraryFormat : LibraryFormat, DetailedImport {
             if (shape == "measured" && f7 != null && g7 != null && f7.length() == master.grid.size) {
                 curve = Ep.fromEpDrag(master.grid, DoubleArray(f7.length()) { f7.getDouble(it) }, drag.optDN("g7BC") ?: g7, Ep.sd(wt, diaRec.first))
                     .filter { it.cd > 0 }
+                if (curve.size >= 2 && DragCheck.curve(curve) != null) { curve = emptyList(); badCurves += r.optSN("name") ?: epId }
                 if (curve.size < 2) curve = emptyList() else curves++
             }
             val maker = r.optSN("manufacturerId")?.let { master.manufacturers[it]?.optSN("name") ?: Ep.MANUFACTURERS[it] } ?: ""
@@ -81,10 +84,14 @@ object EmpiricalLibraryFormat : LibraryFormat, DetailedImport {
                 notes = if (g7 != null && g1 != null) "G1 BC ${BulletCsvFormat.num(Ep.round3(g1))}." else "",
             )
         }
-        if (out.isEmpty()) throw IllegalArgumentException("Empirical Precision's component library has no bullets this app can use.")
-        val msgs = mutableListOf("${out.size} bullets from Empirical Precision's library, $curves with a measured drag curve.")
+        val (kept, dropped) = DragCheck.clean(out)
+        if (kept.isEmpty()) throw IllegalArgumentException("Empirical Precision's component library has no bullets this app can use.")
+        val msgs = mutableListOf("${kept.size} bullets from Empirical Precision's library, $curves with a measured drag curve.")
+        if (badCurves.isNotEmpty()) msgs += "${badCurves.size} drag curve(s) left out because they can't be right (the bullets fly on their BC): " +
+            badCurves.take(5).joinToString(", ") + if (badCurves.size > 5) "…" else "."
+        msgs += dropped
         if (noBc > 0) msgs += "$noBc bullet(s) left out: no BC."
         if (noSize > 0) msgs += "$noSize bullet(s) left out: no diameter or weight."
-        return ImportResult(Libraries(bullets = out), messages = msgs, kind = LibraryKind.BULLETS)
+        return ImportResult(Libraries(bullets = kept), messages = msgs, kind = LibraryKind.BULLETS)
     }
 }

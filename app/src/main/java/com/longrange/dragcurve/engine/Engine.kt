@@ -75,6 +75,28 @@ object DragTables {
         4.400, 0.4995, 4.600, 0.4992, 4.800, 0.4990, 5.000, 0.4988,
     )
 
+    /** RA4 (rimfire) reference drag, Cd against Mach, as Empirical Precision uses it (Apache-2.0). */
+    val RA4 = doubleArrayOf(
+        0.0, 0.2283, 0.05, 0.2283, 0.1, 0.2282, 0.15, 0.2281, 0.2, 0.2281,
+        0.25, 0.2281, 0.3, 0.2281, 0.35, 0.2281, 0.4, 0.2281, 0.45, 0.2281,
+        0.5, 0.2281, 0.55, 0.2281, 0.6, 0.2281, 0.65, 0.2281, 0.7, 0.2288,
+        0.725, 0.2296, 0.75, 0.2307, 0.775, 0.2320, 0.8, 0.2334, 0.825, 0.2359,
+        0.85, 0.2389, 0.875, 0.2480, 0.9, 0.2604, 0.925, 0.2819, 0.95, 0.3111,
+        0.975, 0.3496, 1.0, 0.3975, 1.025, 0.4530, 1.05, 0.5010, 1.075, 0.5476,
+        1.1, 0.5719, 1.125, 0.5895, 1.15, 0.5943, 1.175, 0.5933, 1.2, 0.5881,
+        1.225, 0.5810, 1.25, 0.5736, 1.275, 0.5690, 1.3, 0.5651, 1.325, 0.5629,
+        1.35, 0.5609, 1.375, 0.5591, 1.4, 0.5575, 1.425, 0.5558, 1.45, 0.5543,
+        1.475, 0.5527, 1.5, 0.5513, 1.525, 0.5499, 1.55, 0.5485, 1.575, 0.5472,
+        1.6, 0.5460, 1.625, 0.5449, 1.65, 0.5438, 1.675, 0.5428, 1.7, 0.5419,
+        1.725, 0.5410, 1.75, 0.5401, 1.775, 0.5393, 1.8, 0.5385, 1.825, 0.5377,
+        1.85, 0.5369, 1.875, 0.5361, 1.9, 0.5354, 1.925, 0.5346, 1.95, 0.5338,
+        2.0, 0.5323, 2.1, 0.5294, 2.2, 0.5267, 2.3, 0.5240, 2.4, 0.5216,
+        2.5, 0.5193, 2.6, 0.5170, 2.65, 0.5160, 2.7, 0.5149, 2.8, 0.5129,
+        2.9, 0.5109, 3.0, 0.5091, 3.1, 0.5074, 3.2, 0.5058, 3.3, 0.5043,
+        3.4, 0.5029, 3.5, 0.5017, 3.6, 0.5006, 3.7, 0.4995, 3.8, 0.4986,
+        3.9, 0.4977, 4.0, 0.4969,
+    )
+
     fun lookup(t: DoubleArray, x: Double): Double {
         val n = t.size / 2
         if (x <= t[0]) return t[1]
@@ -83,6 +105,25 @@ object DragTables {
         while (hi - lo > 1) { val mid = (lo + hi) / 2; if (t[2 * mid] <= x) lo = mid else hi = mid }
         val x0 = t[2 * lo]; val x1 = t[2 * hi]
         return t[2 * lo + 1] + (x - x0) / (x1 - x0) * (t[2 * hi + 1] - t[2 * lo + 1])
+    }
+
+    /** The reference table a BC of this model is read against; null for a measured curve. */
+    fun of(model: DragModel): DoubleArray? = when (model) {
+        DragModel.G1 -> G1
+        DragModel.G7 -> G7
+        DragModel.RA4 -> RA4
+        DragModel.CUSTOM -> null
+    }
+
+    /** Sectional density in lb/in². */
+    fun sd(weightGr: Double, diameterIn: Double) = weightGr / 7000.0 / (diameterIn * diameterIn)
+
+    /** The Cd curve a single BC of [model] stands for: the reference table scaled by the form factor SD / BC. */
+    fun curveFor(model: DragModel, bc: Double, weightGr: Double, diameterIn: Double): List<CdPoint> {
+        val t = of(model) ?: return emptyList()
+        if (!(bc > 0) || !(weightGr > 0) || !(diameterIn > 0)) return emptyList()
+        val i = sd(weightGr, diameterIn) / bc
+        return (0 until t.size / 2).map { CdPoint(t[2 * it], Math.round(t[2 * it + 1] * i * 100000.0) / 100000.0) }
     }
 }
 
@@ -129,9 +170,9 @@ class Drag(
         val mach = airSpeed / sos
         return scale * when (model) {
             DragModel.CUSTOM -> 0.5 * rho * DragTables.lookup(curveT, mach) * aOverM * airSpeed
-            DragModel.G1, DragModel.G7 -> {
+            DragModel.G1, DragModel.G7, DragModel.RA4 -> {
                 val bc = bcAt(airSpeed / FT) * LB_IN2_TO_KG_M2
-                val cd = DragTables.lookup(if (model == DragModel.G1) DragTables.G1 else DragTables.G7, mach)
+                val cd = DragTables.lookup(DragTables.of(model)!!, mach)
                 rho * cd * PI / 8.0 / bc * airSpeed
             }
         }

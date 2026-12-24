@@ -116,6 +116,8 @@ fun LibraryScreen(st: AppState) {
                             (b.lengthIn?.let { " · length ${Num.trim(it, 3)} in" } ?: ""))
                         if (b.caliber.isNotBlank()) Text("Calibre: ${b.caliber}")
                         if (b.dragCurve.size >= 2) Text("Measured drag curve: ${b.dragCurve.size} points, from Mach ${Num.fixed(b.dragCurve.minOf { it.mach }, 2)} to ${Num.fixed(b.dragCurve.maxOf { it.mach }, 2)}")
+                        com.longrange.dragcurve.ui.calc.BcSelection.curveProblem(b)?.let { Text("⚠ This drag curve can't be right. $it") }
+                        com.longrange.dragcurve.engine.DragCheck.bullet(b).rows?.let { Text("⚠ These BC rows can't be right. $it") }
                         if (b.bcPoints.isNotEmpty()) {
                             val m = if (b.dragModel == DragModel.CUSTOM) "G7" else b.dragModel.name
                             Text("$m BC: " + b.bcPoints.sortedByDescending { it.minVelFps }.joinToString(", ") { p ->
