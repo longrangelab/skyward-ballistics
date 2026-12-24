@@ -203,7 +203,7 @@ object EmpiricalSourceReader : ProfileSourceReader {
                     ("Firearm" to l.firearmName.ifBlank { "none in the file" }),
                     l.bullet?.let { "Bullet used here" to (it.matched?.let { b -> b.name } ?: it.fallbackLabel) },
                     "Muzzle velocity" to mvLine,
-                    "Zero" to l.zero.ifEmpty { "not in Empirical Precision: 100 yd until you confirm it" },
+                    "Zero" to l.zero.ifEmpty { "none in Empirical Precision for this firearm: 100 yd until you confirm it" },
                     l.alsoOn.takeIf { it.isNotEmpty() }?.let { "Also made on" to it.joinToString(", ") + " (Empirical has rifle data there)" },
                 ) +ProfileBrowser.recipeDetails(r) + listOfNotNull(l.notes.takeIf { it.isNotBlank() }?.let { "Notes" to it }),
                 bullet = l.bullet, firearmAmbiguous = l.firearmGuessed,

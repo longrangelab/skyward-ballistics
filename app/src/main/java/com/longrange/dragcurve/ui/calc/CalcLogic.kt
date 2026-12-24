@@ -243,6 +243,17 @@ object LoadFlags {
         if (bullet != null && bullet.replacedBy.isNotEmpty()) add(NEWER_BULLET_DATA)
     }
 
+    /** The note above the ammo's zero while it is not confirmed: where the zero came from. Null once confirmed. */
+    fun zeroNote(l: Load): String? = when {
+        l.zeroConfirmed -> null
+        com.longrange.dragcurve.exchange.AmmoCopy.isCopy(l) ->
+            "Zero not confirmed. This ammo was copied from another firearm, with that firearm's zero and muzzle velocity. Check both on this firearm, then tap Save."
+        l.externalIds.containsKey(com.longrange.dragcurve.exchange.EmpiricalLink.ZERO_KEY) ->
+            "Zero not confirmed. This zero is from Empirical Precision's rifle data for this firearm: where the shots landed at the zero distance. Check it against how the firearm is sighted in, then tap Save."
+        else ->
+            "Zero not confirmed. Empirical Precision has no zero for this ammo on this firearm, so this is the usual 100 yd with no offset. Check it against how the firearm is sighted in, then tap Save."
+    }
+
     fun text(l: Load, bullet: Bullet? = null): String? = list(l, bullet).takeIf { it.isNotEmpty() }?.joinToString(" · ", prefix = "⚠ ")
 }
 

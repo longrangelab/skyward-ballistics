@@ -189,4 +189,12 @@ class EmpiricalSpeedTest {
         assertEquals(listOf("Tikka"), item.alsoOn)
         assertEquals(EmpiricalLink.Status.SAME, EmpiricalLink.preview(text, import(text).first, { null }, emptyList()).loads.single().status)
     }
+
+    @Test fun zeroNoteSaysWhereTheZeroCameFrom() {
+        val libs = import(backup(load(), rifleData = listOf(rifleData("f_a", *zero(0.2, 0.5))))).first
+        assertTrue(LoadFlags.zeroNote(libs.loads.single())!!.contains("rifle data"))
+        val none = import(backup(load())).first.loads.single()
+        assertTrue(LoadFlags.zeroNote(none)!!.contains("no zero"))
+        assertEquals(null, LoadFlags.zeroNote(none.copy(zeroConfirmed = true)))
+    }
 }
