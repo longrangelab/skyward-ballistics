@@ -106,7 +106,7 @@ private class LoadDraft(val isNew: Boolean, load: Load, bullet: Bullet, src: Dra
     fun useBullet(b: Bullet, keepDrag: Boolean) {
         val keep = keepDrag && src in BcSelection.choices(b)
         bullet = b; bulletIsNew = false
-        load = load.copy(bulletId = b.id)
+        load = com.longrange.dragcurve.exchange.FactoryAmmo.withBoxSpeed(load.copy(bulletId = b.id), b, isNew)
         if (!keep) resetDrag(BcSelection.default(b))
         else if (src != DragSource.CUSTOM) resetDrag(src)
     }
@@ -138,8 +138,8 @@ private class LoadDraft(val isNew: Boolean, load: Load, bullet: Bullet, src: Dra
                     LoadDraft(false, existing, bullet, src, model, BcRows.drafts(existing.bcPointsOverride ?: bullet.bcPoints), found == null)
                 }
                 fromLibrary != null -> {
-                    val load = Load(id = newId("load"), rifleId = rifleId!!, name = BulletSearch.title(fromLibrary),
-                        bulletId = fromLibrary.id, muzzleVelocityFps = 2800.0)
+                    val load = com.longrange.dragcurve.exchange.FactoryAmmo.withBoxSpeed(Load(id = newId("load"), rifleId = rifleId!!, name = BulletSearch.title(fromLibrary),
+                        bulletId = fromLibrary.id, muzzleVelocityFps = com.longrange.dragcurve.exchange.FactoryAmmo.NEW_AMMO_FPS), fromLibrary, true)
                     LoadDraft(true, load, fromLibrary, DragSource.BULLET, DragModel.G7, emptyList(), false).apply {
                         resetDrag(BcSelection.default(fromLibrary)); initial = snapshot()
                     }
@@ -219,7 +219,7 @@ fun LoadEditScreen(route: Route) {
         if (res == "manual") st.enterOwnBc()
         else res?.let { store.bullet(it) }?.let { nb ->
             st.bullet = nb; st.bulletIsNew = false
-            st.load = st.load.copy(bulletId = nb.id)
+            st.load = com.longrange.dragcurve.exchange.FactoryAmmo.withBoxSpeed(st.load.copy(bulletId = nb.id), nb, st.isNew)
             if (st.load.name.isBlank()) st.load = st.load.copy(name = BulletSearch.title(nb))
             st.resetDrag(BcSelection.default(nb))
         }
@@ -291,8 +291,9 @@ fun LoadEditScreen(route: Route) {
                 } else st.resetDrag(s)
             })
             if (st.rowsEditable) {
-                ChoiceRow("Drag Model", listOf("G1", "G7"), if (st.editModel == DragModel.G1) 0 else 1, { i ->
-                    st.editModel = if (i == 0) DragModel.G1 else DragModel.G7
+                val ms = listOf(DragModel.G1, DragModel.G7, DragModel.RA4)
+                ChoiceRow("Drag Model", ms.map { if (it == DragModel.RA4) "RA4 (rimfire)" else it.name }, ms.indexOf(st.editModel).takeIf { it >= 0 } ?: 1, { i ->
+                    st.editModel = ms[i]
                 })
             }
             NumberRow("Drag Scale Factor", Quantity.PLAIN, l.dragScaleFactor, { v -> if (v != null && v > 0) st.load = st.load.copy(dragScaleFactor = v) },
@@ -309,7 +310,7 @@ fun LoadEditScreen(route: Route) {
             st.src == DragSource.CURVE && b.dragCurve.size >= 2 -> {
                 Header("Measured Drag Curve")
                 Group { DragCurveRows(b.dragCurve) }
-                Note("The measured curve is the most accurate drag model for this bullet.")
+                Note(BcSelection.curveNote(b))
             }
             st.src == DragSource.AUTO -> {
                 Header("Seasonal BC rows")

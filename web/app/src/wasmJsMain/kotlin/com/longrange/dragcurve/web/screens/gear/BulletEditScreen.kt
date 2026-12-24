@@ -143,7 +143,9 @@ private fun LibraryBullet(b: Bullet) {
     if (b.dragCurve.size >= 2) {
         Header("Measured drag curve")
         Group { DragCurveRows(b.dragCurve) }
+        com.longrange.dragcurve.ui.calc.BcSelection.curveProblem(b)?.let { Problem("⚠ This drag curve can't be right. $it") }
     }
+    com.longrange.dragcurve.engine.DragCheck.bullet(b).rows?.let { Problem("⚠ These BC rows can't be right. $it") }
     if (b.bcPoints.isNotEmpty()) {
         Header("All-season BC rows (${b.dragModel.takeIf { it != DragModel.CUSTOM } ?: DragModel.G7})")
         Group { MultiInfoRow("BC  ≥ min vel", bcRowsText(b.bcPoints, settings), first = true) }
@@ -193,14 +195,17 @@ private fun EditableBullet(st: BulletDraft) {
             sub = "Tip to where the bullet reaches full diameter. Kept for reference; the calculation doesn't use it")
     }
     val hasCurve = b.dragCurve.size >= 2
-    val models = if (hasCurve) listOf(DragModel.CUSTOM, DragModel.G1, DragModel.G7) else listOf(DragModel.G1, DragModel.G7)
-    val names = models.map { if (it == DragModel.CUSTOM) "Measured drag curve" else it.name }
+    val models = (if (hasCurve) listOf(DragModel.CUSTOM) else emptyList()) + listOf(DragModel.G1, DragModel.G7, DragModel.RA4)
+    val names = models.map { when (it) { DragModel.CUSTOM -> "Measured drag curve"; DragModel.RA4 -> "RA4 (rimfire)"; else -> it.name } }
     Header("Drag model")
     Group {
         ChoiceRow("Drag model", names, models.indexOf(b.dragModel).coerceAtLeast(0), { i -> st.b = st.b.copy(dragModel = models[i]) },
-            first = true, sub = "The kind of BC printed on the box: G1 or G7")
+            first = true, sub = "The kind of BC printed on the box: G1, G7, or RA4 for rimfire")
     }
-    if (b.dragModel == DragModel.CUSTOM && hasCurve) Group { DragCurveRows(b.dragCurve) }
+    if (b.dragModel == DragModel.CUSTOM && hasCurve) {
+        Group { DragCurveRows(b.dragCurve) }
+        com.longrange.dragcurve.ui.calc.BcSelection.curveProblem(b)?.let { Problem("⚠ This drag curve can't be right. $it Switch to G1, G7 or RA4 and enter the BC.") }
+    }
     Header("Ballistic coefficient (BC)")
     Group { CustomRow(first = true) { BcRowsEditor(st.rows) } }
     val bcProblem = BulletBook.bcProblem(st.rows.map { it.draft() })

@@ -387,15 +387,18 @@ internal object ComponentWeb {
     private var checkedThisRun = false
 
     data class Status(val installed: Boolean, val bullets: Int, val catalog: EpCatalog, val autoUpdate: Boolean,
-                      val checkedAt: Long, val updatedAt: Long, val lastError: String) {
-        val counts: String get() = ComponentLibrary.counts(bullets, catalog)
+                      val checkedAt: Long, val updatedAt: Long, val lastError: String, val factoryAmmo: Int = 0) {
+        val counts: String get() = ComponentLibrary.counts(bullets, catalog) +
+            if (factoryAmmo > 0) " · $factoryAmmo factory ammo" else ""
     }
 
     fun status(): Status {
         val store = AppState.store
-        val n = store.libraryBullets().count { it.collection == ComponentLibrary.COLLECTION && it.replacedBy.isEmpty() }
+        val lib = store.libraryBullets().filter { it.replacedBy.isEmpty() }
+        val n = lib.count { it.collection == ComponentLibrary.COLLECTION }
         return Status(n > 0, n, EpCatalog.fromJson(store.componentCatalog()), DataPrefs.bool(K_AUTO, false),
-            DataPrefs.long(K_CHECKED), DataPrefs.long(K_UPDATED), DataPrefs.str(K_ERROR).orEmpty())
+            DataPrefs.long(K_CHECKED), DataPrefs.long(K_UPDATED), DataPrefs.str(K_ERROR).orEmpty(),
+            lib.count { it.collection == com.longrange.dragcurve.exchange.FactoryAmmo.COLLECTION })
     }
 
     fun setAutoUpdate(on: Boolean) { DataPrefs.edit { put(K_AUTO, on) }; AppState.changed() }
@@ -432,7 +435,34 @@ internal object ComponentWeb {
         }
     }
 
-    private fun fetch(done: (Result<Pair<ImportReport?, String>>) -> Unit) {
+    /** Factory ammo is small, so it is fetched whole on every check; a failure there leaves the component library alone. */
+    private fun fetchFactoryAmmo(pages: List<com.longrange.dragcurve.exchange.FactoryAmmo.Page> = emptyList(), done: (ImportReport?) -> Unit) {
+        val fa = com.longrange.dragcurve.exchange.FactoryAmmo
+        val next = fa.nextOffset(pages)
+        if (next == null) {
+            val rep = runCatching { fa.apply(AppState.store, fa.combine(pages)) }
+            done(rep.fold({ r -> r.takeIf { it.added + it.updated + it.renamed + it.deleted > 0 } },
+                { e -> ImportReport(0, 0, 0, 0, listOf("Factory ammo couldn't be read this time: ${e.message}")) }))
+            return
+        }
+        Browser.fetch(fa.pageUrl(next)) { bytes, err, _ ->
+            val page = runCatching { fa.parsePage(LibraryIngest.decode(bytes ?: throw IllegalStateException(err)), pages.sumOf { it.bullets.size }) }
+            page.onSuccess { fetchFactoryAmmo(pages + it, done) }
+                .onFailure { e -> done(ImportReport(0, 0, 0, 0, listOf("Factory ammo couldn't be downloaded this time: ${e.message}"))) }
+        }
+    }
+
+    private fun merged(a: ImportReport?, b: ImportReport?): ImportReport? = when {
+        a == null -> b
+        b == null -> a
+        else -> ImportReport(a.added + b.added, a.updated + b.updated, a.renamed + b.renamed, a.skipped + b.skipped,
+            a.messages + b.messages, a.deleted + b.deleted)
+    }
+
+    private fun fetch(done: (Result<Pair<ImportReport?, String>>) -> Unit) =
+        fetchMaster { r -> fetchFactoryAmmo { fa -> busy = false; AppState.changed(); done(r.map { (rep, _) -> merged(rep, fa) to status().counts }) } }
+
+    private fun fetchMaster(done: (Result<Pair<ImportReport?, String>>) -> Unit) {
         Browser.fetch(ComponentLibrary.URL) { bytes, err, _ ->
             val r = runCatching {
                 if (bytes == null) throw IllegalStateException(err)
@@ -451,7 +481,6 @@ internal object ComponentWeb {
                     rep to parsed.counts
                 }
             }
-            busy = false
             AppState.changed()
             done(r)
         }
@@ -459,6 +488,7 @@ internal object ComponentWeb {
 
     fun remove(): Boolean {
         if (!ComponentLibrary.remove(AppState.store)) return false
+        com.longrange.dragcurve.exchange.FactoryAmmo.remove(AppState.store)
         DataPrefs.edit { remove(K_HASH); remove(K_UPDATED); remove(K_ERROR); put(K_AUTO, false) }
         AppState.changed()
         return true

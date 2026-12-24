@@ -72,7 +72,7 @@ private fun ComponentLibrarySection() {
     Header("Component library")
     Group {
         if (!s.installed) {
-            NavRow("Download the component library", first = true, sub = "Free from Empirical Precision: about 2,200 bullets with G7 BCs, plus powders, primers, " +
+            NavRow("Download the component library", first = true, sub = "Free from Empirical Precision: about 2,200 bullets with G7 BCs, about 250 factory rimfire ammo with RA4 BCs, plus powders, primers, " +
                 "case makers and cartridge names for reloading recipes. About 2 MB.") {
                 ComponentWeb.setAutoUpdate(true)
                 ComponentWeb.download()
@@ -82,6 +82,9 @@ private fun ComponentLibrarySection() {
                 (if (s.updatedAt > 0) "\nUpdated " + Browser.localDate(s.updatedAt) else "") +
                 (if (s.checkedAt > 0) " · checked " + Browser.localDate(s.checkedAt) else "") + " · tap to browse the bullets") {
                 AppState.open(ScreenId.BULLET_LIBRARY, "filter" to "1", "query" to ComponentLibrary.COLLECTION)
+            }
+            if (s.factoryAmmo > 0) NavRow("Factory ammo", "${s.factoryAmmo}", sub = "Rimfire ammo from Empirical Precision's rimfire database, each listed as its own bullet with its RA4 BC and box speed. Search by cartridge (22lr) or brand · tap to browse") {
+                AppState.open(ScreenId.BULLET_LIBRARY, "filter" to "1", "query" to com.longrange.dragcurve.exchange.FactoryAmmo.CATEGORY)
             }
             SwitchRow("Update automatically", s.autoUpdate, { on -> ComponentWeb.setAutoUpdate(on) },
                 sub = "About once a week, when you open this screen and there is a newer copy. Ammo you have set up never changes without you.")
@@ -106,7 +109,8 @@ private fun BulletLibrariesSection() {
         "the bullet list shows it once with the best data first (your own, then a drag curve, then several BCs, then one BC); press and hold it to choose another source. " +
         "Ammo keeps the bullet data it was set up with: when a library update changes that bullet, the ammo says newer data is available and you switch when you are ready. " +
         "A library that some ammo uses can't be removed.")
-    val library = store.libraryBullets().filter { it.replacedBy.isEmpty() && it.collection != ComponentLibrary.COLLECTION }
+    val library = store.libraryBullets().filter { it.replacedBy.isEmpty() && it.collection != ComponentLibrary.COLLECTION &&
+        it.collection != com.longrange.dragcurve.exchange.FactoryAmmo.COLLECTION }
     val main = library.filter { it.collection.isEmpty() }
     Group {
         val imported = main.maxOfOrNull { it.updatedAt }?.takeIf { it > 0 }
