@@ -416,7 +416,7 @@ abstract class ImportExportActivity : CalcActivity() {
                 if (s.factoryAmmo > 0) nav("Factory ammo", "${s.factoryAmmo}", sub = "Rimfire ammo from Empirical Precision's rimfire database, each listed as its own bullet with its RA4 BC and box speed. Search by cartridge (22lr) or brand · tap to browse") {
                     startActivity(Intent(this@ImportExportActivity, BulletLibraryActivity::class.java)
                         .putExtra(BulletLibraryActivity.EXTRA_FILTER, 1)
-                        .putExtra(BulletLibraryActivity.EXTRA_QUERY, com.longrange.dragcurve.exchange.FactoryAmmo.CATEGORY))
+                        .putExtra(BulletLibraryActivity.EXTRA_QUERY, com.longrange.dragcurve.exchange.FactoryAmmo.COLLECTION))
                 }
                 switch("Update automatically", s.autoUpdate, sub = "About once a week, when there is a newer copy. Ammo you have set up never changes without you.") { on ->
                     ComponentLibraryUi.setAutoUpdate(this@ImportExportActivity, on)

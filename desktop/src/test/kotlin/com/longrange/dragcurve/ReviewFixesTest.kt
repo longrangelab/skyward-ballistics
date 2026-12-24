@@ -31,6 +31,7 @@ import com.longrange.dragcurve.sync.SyncEngine
 import com.longrange.dragcurve.ui.calc.BcSelection
 import com.longrange.dragcurve.ui.calc.BulletBook
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -191,6 +192,29 @@ class ReviewFixesTest {
         // and device A ends up with the same ammo once it syncs again
         sync.sync(a, remote)
         assertEquals(l.bulletId, a.loads(null).single().bulletId)
+    }
+
+    @Test fun aRemovedLibraryBulletIsRemovedOnEveryDevice() {
+        var t = 1_000L
+        val clock = { t++ }
+        val a = JsonProfileStore(Files.createTempDirectory("rmA").toFile(), clock)
+        val b = JsonProfileStore(Files.createTempDirectory("rmB").toFile(), clock)
+        val remote = MemoryRemote()
+        val bad = bullet.copy(id = "lib-bad", source = "library", updatedAt = 500L)
+        val used = bullet.copy(id = "lib-used", name = "used", source = "library", updatedAt = 500L)
+        a.importBulletLibrary(Libraries(bullets = listOf(bad, used)))
+        a.saveRifle(rifle); a.saveLoad(load.copy(bulletId = "lib-used", updatedAt = t++))
+        val sync = SyncEngine("test")
+        sync.sync(a, remote); sync.sync(b, remote)
+        assertEquals(2, b.libraryBullets().size)
+        assertFalse(a.removeLibraryBullet("lib-used"))
+        assertFalse(a.removeLibraryBullet("nope"))
+        assertTrue(a.removeLibraryBullet("lib-bad"))
+        sync.sync(a, remote); sync.sync(b, remote)
+        assertEquals(listOf("lib-used"), b.libraryBullets().map { it.id })
+        assertEquals(listOf("lib-used"), a.libraryBullets().map { it.id })
+        assertTrue(com.longrange.dragcurve.exchange.ComponentLibrary.managed(bad.copy(collection = com.longrange.dragcurve.exchange.FactoryAmmo.COLLECTION)))
+        assertFalse(com.longrange.dragcurve.exchange.ComponentLibrary.managed(bad))
     }
 
     private class MemoryRemote : RemoteFile {

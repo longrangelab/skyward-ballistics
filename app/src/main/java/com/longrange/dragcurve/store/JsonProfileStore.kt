@@ -166,6 +166,13 @@ class JsonProfileStore(
         return true
     }
 
+    @Synchronized override fun removeLibraryBullet(id: String): Boolean {
+        if (libraryById(id) == null || loads(null).any { it.bulletId == id }) return false
+        writeLibrary(libraryBullets().filter { it.id != id })
+        remember(listOf(Tombstone(LIBRARY_BULLET, id, clock())))
+        return true
+    }
+
     @Synchronized override fun clearBulletLibrary(): Boolean {
         val ids = libraryBullets().map { it.id }.toSet()
         if (loads(null).any { it.bulletId in ids }) return false
