@@ -48,6 +48,10 @@ fun MoreScreen(route: Route) = ScreenFrame(route.id.title, route) {
             "bullet library ${if (lib == 0) "not imported" else "($lib bullets)"}, profile databases, importing from other apps") {
             AppState.open(ScreenId.LIBRARIES)
         }
+        val ammo = bullets.count { com.longrange.dragcurve.exchange.FactoryAmmo.isFactoryAmmo(it) && it.replacedBy.isEmpty() }
+        if (ammo > 0) NavRow("Factory ammo", "$ammo", sub = "Rimfire ammo you buy, by cartridge, with its BC and box speed") {
+            AppState.open(ScreenId.BULLET_LIBRARY, "factory" to "true")
+        }
         NavRow(BACKUP_TITLE, sub = "Google Drive sync " + (if (com.longrange.dragcurve.web.DriveSync.enabled) "on" else "off") +
             ". Export everything, import files, the shared sync file and earlier copies") {
             AppState.open(ScreenId.BACKUP_SYNC)

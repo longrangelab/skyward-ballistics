@@ -215,14 +215,24 @@ fun LoadEditScreen(route: Route) {
         AppState.back()
     }
 
+    fun pickedBullet(nb: com.longrange.dragcurve.model.Bullet) {
+        val before = st.bullet
+        st.bullet = nb; st.bulletIsNew = false
+        st.load = com.longrange.dragcurve.exchange.FactoryAmmo.withBoxSpeed(st.load.copy(bulletId = nb.id), nb, st.isNew)
+        st.load = st.load.copy(name = BulletSearch.nameAfterPick(st.load.name, before, nb))
+        st.resetDrag(BcSelection.default(nb))
+    }
+
+    val firearmCartridge = store.rifles().firstOrNull { it.id == st.load.rifleId }?.cartridge.orEmpty()
+
+    fun chooseFactoryAmmo() = AppState.open(ScreenId.BULLET_LIBRARY, "factory" to "true", "pick" to "true", "cartridge" to firearmCartridge) { res ->
+        res?.let { store.bullet(it) }?.let { pickedBullet(it) }
+    }
+
     fun changeBullet() = AppState.open(ScreenId.BULLET_LIBRARY, "unified" to "true") { res ->
         if (res == "manual") st.enterOwnBc()
-        else res?.let { store.bullet(it) }?.let { nb ->
-            st.bullet = nb; st.bulletIsNew = false
-            st.load = com.longrange.dragcurve.exchange.FactoryAmmo.withBoxSpeed(st.load.copy(bulletId = nb.id), nb, st.isNew)
-            if (st.load.name.isBlank()) st.load = st.load.copy(name = BulletSearch.title(nb))
-            st.resetDrag(BcSelection.default(nb))
-        }
+        else if (res == "factory") chooseFactoryAmmo()
+        else res?.let { store.bullet(it) }?.let { pickedBullet(it) }
     }
 
     fun chooseSource(g: BulletGroups.Group) {
@@ -239,9 +249,24 @@ fun LoadEditScreen(route: Route) {
         Header("Name")
         Group { TextRow(null, l.name, { v -> st.load = st.load.copy(name = v) }, first = true, hint = "Ammo Name") }
 
-        Header("Bullet")
+        val factoryAmmo = remember(rev) { com.longrange.dragcurve.exchange.FactoryAmmo.only(store.libraryBullets() + store.userBullets()) }
+        val factory = com.longrange.dragcurve.exchange.FactoryAmmo.isFactoryAmmo(b)
+        val blank = st.bulletIsNew && b.name.isBlank()
+        val offerFactory = !factory && factoryAmmo.isNotEmpty() && (st.isNew || com.longrange.dragcurve.exchange.FactoryAmmo.cartridgeFor(factoryAmmo, firearmCartridge) != null)
+        Header(when { factory -> "Factory ammo"; blank && offerFactory -> "Factory ammo or a bullet"; else -> "Bullet" })
         Group {
-            NavRow("Bullet", if (st.bulletIsNew && b.name.isBlank()) "My own BC" else BulletSearch.title(b), first = true,
+            if (factory) {
+                val settings = AppState.settings
+                NavRow("Factory ammo", BulletSearch.title(b), first = true, sub = listOfNotNull(b.caliber.takeIf { it.isNotBlank() },
+                    com.longrange.dragcurve.exchange.FactoryAmmo.boxFps(b)?.let { "box speed " + Num.trim(com.longrange.dragcurve.ui.calc.Units.toDisplay(Quantity.VELOCITY, it, settings), 0) + " " +
+                        com.longrange.dragcurve.ui.calc.Units.label(Quantity.VELOCITY, settings) })
+                    .joinToString(" · ") + ". Tap to choose other factory ammo") { chooseFactoryAmmo() }
+                NavRow("Use a bullet instead", sub = "For handloads, or a bullet of your own") { changeBullet() }
+            } else if (offerFactory) {
+                NavRow("Factory ammo", if (blank) "Choose" else "", first = true,
+                    sub = if (blank) "Ammo you buy: its bullet, BC and box speed fill in" else "Use factory ammo instead of this bullet") { chooseFactoryAmmo() }
+            }
+            if (!factory) NavRow("Bullet", if (blank) "My own BC" else BulletSearch.title(b), first = !offerFactory,
                 sub = when {
                     st.isLibrary -> BulletSearch.sourceLabel(b) + ". Tap to search for another bullet"
                     b.category == EmpiricalLink.EP_BULLET_CATEGORY -> "made from Empirical's single BC. Tap to swap for a library bullet"

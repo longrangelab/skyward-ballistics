@@ -144,7 +144,10 @@ fun BulletEditScreen(route: Route) {
             if (!st.isNew) ToolbarMenu(listOf("Delete" to { delete() }))
         }
     }) {
-        if (!st.isNew) Group { NavRow("Make ammo with this bullet", first = true, sub = "Choose the firearm, then set the speed and zero") { makeAmmo() } }
+        if (!st.isNew) Group {
+            if (com.longrange.dragcurve.exchange.FactoryAmmo.isFactoryAmmo(st.b)) NavRow("Add this ammo to a firearm", first = true, sub = "Choose the firearm; the box speed fills in, then set your zero") { makeAmmo() }
+            else NavRow("Make ammo with this bullet", first = true, sub = "Choose the firearm, then set the speed and zero") { makeAmmo() }
+        }
         if (st.readOnly) LibraryBullet(st.b) else EditableBullet(st)
         EndSpace()
     }
@@ -153,11 +156,14 @@ fun BulletEditScreen(route: Route) {
 @Composable
 private fun LibraryBullet(b: Bullet) {
     val settings = AppState.settings
-    Header("Bullet")
+    val factory = com.longrange.dragcurve.exchange.FactoryAmmo.isFactoryAmmo(b)
+    Header(if (factory) "Factory ammo" else "Bullet")
     Group {
         InfoRow("Maker", b.maker.ifBlank { "—" }, first = true)
-        InfoRow("Caliber", b.caliber.ifBlank { "—" })
-        if (b.category.isNotBlank()) InfoRow("Type", b.category)
+        InfoRow(if (factory) "Cartridge" else "Caliber", b.caliber.ifBlank { "—" })
+        com.longrange.dragcurve.exchange.FactoryAmmo.boxFps(b)?.let { InfoRow("Box speed", Num.trim(com.longrange.dragcurve.ui.calc.Units.toDisplay(Quantity.VELOCITY, it, settings), 0) + " " +
+            com.longrange.dragcurve.ui.calc.Units.label(Quantity.VELOCITY, settings), sub = "What the maker prints; your rifle's speed may differ") }
+        if (!factory && b.category.isNotBlank()) InfoRow("Type", b.category)
         InfoRow("Diameter", Num.trim(b.diameterIn, 3) + " in")
         InfoRow("Weight", Num.trim(b.weightGr, 1) + " gr")
         InfoRow("Length", b.lengthIn?.let { Num.trim(it, 4) + " in" } ?: "—")

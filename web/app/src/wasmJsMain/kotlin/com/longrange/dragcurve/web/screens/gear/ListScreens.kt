@@ -32,6 +32,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import com.longrange.dragcurve.ui.calc.Num
+import com.longrange.dragcurve.ui.calc.Quantity
+import com.longrange.dragcurve.ui.calc.Units
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -173,8 +178,10 @@ fun LoadsScreen(route: Route) {
     }
 }
 
-private class BulletListState(filter: Int, query: String) {
+private class BulletListState(filter: Int, query: String, cartridge: String? = null) {
     var filter by mutableStateOf(filter)
+    /** The cartridge picked in the factory ammo list; null is every cartridge. */
+    var cartridge by mutableStateOf(cartridge)
     var query by mutableStateOf(query)
     val list = LazyListState()
 }
@@ -184,10 +191,17 @@ private class BulletListState(filter: Int, query: String) {
 fun BulletLibraryScreen(route: Route) {
     val copySource = route.flag("copySource")
     val unified = route.flag("unified")
+    // Factory ammo's own list: a box of ammo you buy is kept apart from the bullets.
+    val factory = route.flag("factory")
     val pick = copySource || unified || route.flag("pick")
     val startFilter = (route.arg("filter")?.toIntOrNull() ?: 0).coerceIn(0, 2)
-    val st = routeState(route) { BulletListState(if (unified) 0 else startFilter, route.arg("query") ?: "") }
+    val store = AppState.store
+    val st = routeState(route) {
+        BulletListState(if (unified) 0 else startFilter, route.arg("query") ?: "",
+            route.arg("cartridge")?.let { c -> com.longrange.dragcurve.exchange.FactoryAmmo.cartridgeFor(com.longrange.dragcurve.exchange.FactoryAmmo.only(store.libraryBullets() + store.userBullets()), c) })
+    }
     val title = when {
+        factory -> if (pick) "Choose the factory ammo" else "Factory ammo"
         unified -> "Choose the bullet"
         copySource -> "Copy from a bullet"
         pick -> "Bullet"
@@ -196,10 +210,14 @@ fun BulletLibraryScreen(route: Route) {
     }
     val rev = AppState.rev
     val sourcesRev = BulletSources.rev
-    val store = AppState.store
-    val all = remember(rev) { BulletBook.ordered(store.userBullets() + store.libraryBullets()) }
-    val grouped = remember(all, st.filter, sourcesRev) {
-        val pool = all.filter { st.filter == 0 || (st.filter == 1) == (it.source == "library") }
+    val all = remember(rev) {
+        val both = BulletBook.ordered(store.userBullets() + store.libraryBullets())
+        if (factory) com.longrange.dragcurve.exchange.FactoryAmmo.only(both) else com.longrange.dragcurve.exchange.FactoryAmmo.bulletsOnly(both)
+    }
+    val cartridges = remember(all) { if (factory) com.longrange.dragcurve.exchange.FactoryAmmo.cartridges(all) else emptyList() }
+    val grouped = remember(all, st.filter, st.cartridge, sourcesRev) {
+        val pool = if (factory) all.filter { com.longrange.dragcurve.exchange.FactoryAmmo.inCartridge(it, st.cartridge) }
+            else all.filter { st.filter == 0 || (st.filter == 1) == (it.source == "library") }
         BulletGroups.group(pool, BulletSources.preferred())
     }
     val q = st.query
@@ -208,7 +226,12 @@ fun BulletLibraryScreen(route: Route) {
         groups.map { g ->
             val b = g.default
             val also = g.others.map { BulletSearch.sourceLabel(it) }.distinct().takeIf { it.isNotEmpty() }?.let { "also in " + it.joinToString(", ") }
-            Item(b.id, BulletSearch.title(b), listOfNotNull(b.caliber.takeIf { it.isNotBlank() }, BulletSearch.subtitle(b), also).joinToString(" · "),
+            val settings = AppState.settings
+            val sub = if (factory) listOfNotNull(b.caliber.takeIf { it.isNotBlank() },
+                com.longrange.dragcurve.exchange.FactoryAmmo.boxFps(b)?.let { "box " + Num.trim(Units.toDisplay(Quantity.VELOCITY, it, settings), 0) + " " + Units.label(Quantity.VELOCITY, settings) },
+                Num.trim(b.weightGr, 1) + " gr", b.bcPoints.firstOrNull()?.let { "${b.dragModel.name} ${Num.trim(it.bc, 3)}" }).joinToString(" · ")
+                else listOfNotNull(b.caliber.takeIf { it.isNotBlank() }, BulletSearch.subtitle(b), also).joinToString(" · ")
+            Item(b.id, BulletSearch.title(b), sub,
                 tag = if (unified) BulletSearch.sourceLabel(b) else if (b.source == "library") null else "mine", showMenu = g.others.isNotEmpty())
         }
     }
@@ -237,7 +260,7 @@ fun BulletLibraryScreen(route: Route) {
     }
 
     ScreenFrame(title, route, scroll = false,
-        actions = { if (!copySource && !unified) ToolbarMenu(listOf("Import bullet library…" to { BulletLibraryImport.pickAndImport() })) },
+        actions = { if (!copySource && !unified && !factory) ToolbarMenu(listOf("Import bullet library…" to { BulletLibraryImport.pickAndImport() })) },
         bottom = if (unified) ({
             Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                 com.longrange.dragcurve.web.BigButton("Enter my own BC") { AppState.finish("manual") }
@@ -247,16 +270,21 @@ fun BulletLibraryScreen(route: Route) {
         Column(Modifier.fillMaxSize()) {
             OutlinedTextField(
                 value = st.query, onValueChange = { st.query = it }, singleLine = true,
-                placeholder = { Text(if (unified) "Search bullets: maker, name, calibre, 140gr…" else "Search name, maker, caliber, 105gr…") },
+                placeholder = { Text(when { factory -> "Search factory ammo: brand, name, 40gr…"; unified -> "Search bullets: maker, name, calibre, 140gr…"; else -> "Search name, maker, caliber, 105gr…" }) },
                 leadingIcon = { Icon(Icons.search, contentDescription = null) },
                 modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp), shape = RoundedCornerShape(12.dp),
             )
-            if (!unified) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (factory) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                (listOf<String?>(null) + cartridges).forEach { c ->
+                    FilterChip(selected = st.cartridge == c, onClick = { st.cartridge = c }, label = { Text(c ?: "All", style = MaterialTheme.typography.labelLarge) })
+                }
+            }
+            else if (!unified) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("All", "Library", "My bullets").forEachIndexed { i, t ->
                     FilterChip(selected = st.filter == i, onClick = { st.filter = i }, label = { Text(t, style = MaterialTheme.typography.labelLarge) })
                 }
             }
-            if (!copySource && !unified) Button(onClick = { addBullet() }, shape = RoundedCornerShape(26.dp),
+            if (!copySource && !unified && !factory) Button(onClick = { addBullet() }, shape = RoundedCornerShape(26.dp),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).heightIn(min = 52.dp)) {
                 Icon(Icons.add, contentDescription = null, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(8.dp))
@@ -270,7 +298,12 @@ fun BulletLibraryScreen(route: Route) {
                     },
                     onMenu = { item, _ -> chooseSource(item.id) }, bottomRoom = false,
                 ) {
+                    val factoryMatches = remember(rev, q, unified) { if (unified && q.isNotBlank()) com.longrange.dragcurve.exchange.FactoryAmmo.only(store.libraryBullets()).count { BulletSearch.matches(it, q) } else 0 }
                     when {
+                        factory && all.isEmpty() -> EmptyList("No factory ammo yet.\n\nIt comes with the component library: download it under More › Libraries.")
+                        factory -> EmptyList("No factory ammo matches.\n\nTry fewer words, or tap \"All\" to see every cartridge.")
+                        unified && factoryMatches > 0 -> EmptyList("No bullets match, but $factoryMatches factory ammo do. Factory ammo has its own list.",
+                            "Choose factory ammo", { AppState.finish("factory") })
                         unified && all.isEmpty() -> EmptyList("No bullet library imported, and no bullets of your own yet.\n\nThat is fine: tap \"Enter my own BC\" below and type the BC from the box.")
                         unified -> EmptyList("No bullet matches your search.\n\nTry fewer words, or tap \"Enter my own BC\" below.")
                         st.filter == 2 && q.isBlank() -> EmptyList("Your bullets — add the bullets you shoot, with their BCs. They're saved on this phone and in your backups.")
