@@ -283,10 +283,13 @@ private fun CopyToFirearm(st: AppState, initial: Load, rifles: List<Rifle>, onCo
     }
 }
 
-private fun newLoad(rifleId: String, bullet: Bullet?) = Load(
-    id = "", rifleId = rifleId, name = bullet?.let { BulletSearch.title(it) } ?: "", bulletId = bullet?.id ?: "",
-    muzzleVelocityFps = 2700.0, zeroRangeYd = 100.0,
-)
+private fun newLoad(rifleId: String, bullet: Bullet?): Load {
+    val l = Load(
+        id = "", rifleId = rifleId, name = bullet?.let { BulletSearch.title(it) } ?: "", bulletId = bullet?.id ?: "",
+        muzzleVelocityFps = 2700.0, zeroRangeYd = 100.0,
+    )
+    return if (bullet == null) l else com.longrange.dragcurve.exchange.FactoryAmmo.withBoxSpeed(l, bullet, true)
+}
 
 data class EditRow(val key: Long, val bc: Double?, val minVel: Double?)
 
@@ -584,6 +587,18 @@ private fun BulletEditor(st: AppState, initial: Bullet, onSaved: (Bullet) -> Uni
                 if (st.store.deleteBullet(b.id)) { st.changed(); onDeleted() }
                 else st.tell("Can't delete this bullet", "Some of your ammo uses it. Change or delete that ammo first.")
             }
+        }, extra = {
+            if (!isNew) OutlinedButton(onClick = {
+                val s = st.store.bullet(initial.id)
+                val unsaved = s == null || b.name.trim() != s.name || b.maker.trim() != s.maker || b.caliber != s.caliber ||
+                    b.diameterIn != s.diameterIn || b.weightGr != s.weightGr || b.dragModel != s.dragModel || b.notes != s.notes ||
+                    lengthText != s.lengthIn || (b.dragModel != DragModel.CUSTOM && checkRows(rows).first != s.bcPoints)
+                when {
+                    st.store.rifles().isEmpty() -> st.tell("Add a firearm first", "Ammo belongs to a firearm. Add one under Firearms, then make ammo with this bullet.")
+                    unsaved -> st.tell("Save the bullet first", "Save your changes to this bullet, then make ammo with it.")
+                    else -> st.newAmmoBullet = s!!.id
+                }
+            }) { Text("Make ammo with this bullet") }
         })
     }
 }
