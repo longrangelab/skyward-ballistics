@@ -27,6 +27,7 @@ import com.longrange.dragcurve.web.Foldable
 import com.longrange.dragcurve.web.Group
 import com.longrange.dragcurve.web.Header
 import com.longrange.dragcurve.web.InfoRow
+import com.longrange.dragcurve.web.NavRow
 import com.longrange.dragcurve.web.Note
 import com.longrange.dragcurve.web.NumberRow
 import com.longrange.dragcurve.web.Route
@@ -122,6 +123,18 @@ fun BulletEditScreen(route: Route) {
         }
     }
 
+    /** Starts ammo with this bullet, so a bullet you made (or found in the library) can be shot from a firearm. */
+    fun makeAmmo() {
+        if (st.dirty) return AppState.alert("Save the bullet first", "Save your changes to this bullet, then make ammo with it.")
+        val rifles = store.rifles()
+        fun open(rifleId: String) = AppState.open(ScreenId.LOAD_EDIT, "rifle" to rifleId, "bullet" to st.b.id)
+        when (rifles.size) {
+            0 -> AppState.alert("Add a firearm first", "Ammo belongs to a firearm. Add one in My Gear, then make ammo with this bullet.")
+            1 -> open(rifles[0].id)
+            else -> AppState.choose("Which firearm is this ammo for?", rifles.map { it.name }, subs = rifles.map { it.cartridge.ifBlank { null } }) { i -> open(rifles[i].id) }
+        }
+    }
+
     val removable = st.readOnly && store.libraryBullets().any { it.id == st.b.id } && !com.longrange.dragcurve.exchange.ComponentLibrary.managed(st.b)
     val title = when { st.readOnly -> BulletSearch.title(st.b); st.isNew -> "Add bullet"; else -> "Edit Bullet" }
     GearFrame(title, onBack = { leaveEditor(st.dirty) }, actions = {
@@ -131,6 +144,7 @@ fun BulletEditScreen(route: Route) {
             if (!st.isNew) ToolbarMenu(listOf("Delete" to { delete() }))
         }
     }) {
+        if (!st.isNew) Group { NavRow("Make ammo with this bullet", first = true, sub = "Choose the firearm, then set the speed and zero") { makeAmmo() } }
         if (st.readOnly) LibraryBullet(st.b) else EditableBullet(st)
         EndSpace()
     }
