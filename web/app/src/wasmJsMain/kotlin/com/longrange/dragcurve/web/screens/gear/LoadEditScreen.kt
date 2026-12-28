@@ -223,7 +223,7 @@ fun LoadEditScreen(route: Route) {
         st.resetDrag(BcSelection.default(nb))
     }
 
-    val firearmCartridge = store.rifles().firstOrNull { it.id == st.load.rifleId }?.cartridge.orEmpty()
+    val firearmCartridge = com.longrange.dragcurve.exchange.FactoryAmmo.firearmCartridge(store.rifles().firstOrNull { it.id == st.load.rifleId })
 
     fun chooseFactoryAmmo() = AppState.open(ScreenId.BULLET_LIBRARY, "factory" to "true", "pick" to "true", "cartridge" to firearmCartridge) { res ->
         res?.let { store.bullet(it) }?.let { pickedBullet(it) }
