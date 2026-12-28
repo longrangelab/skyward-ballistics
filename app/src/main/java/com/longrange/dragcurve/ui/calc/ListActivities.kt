@@ -355,9 +355,9 @@ class BulletLibraryActivity : CalcListActivity() {
             factory -> show(items, "No factory ammo matches.")
             unified && items.isEmpty() && all.isEmpty() -> show(items, getString(R.string.calc_no_bullets_own_bc))
             unified && items.isEmpty() && factoryMatches(q) > 0 ->
-                show(items, "No bullets match, but ${factoryMatches(q)} factory ammo do. Factory ammo has its own list.", "Choose factory ammo") {
+                show(items, "No bullets match, but ${factoryMatches(q)} factory ammo do. Factory ammo has its own list.", "Choose factory ammo", action = {
                     setResult(Activity.RESULT_OK, Intent().putExtra(RESULT_FACTORY, true)); finish()
-                }
+                })
             unified && items.isEmpty() -> show(items, getString(R.string.calc_no_match_own_bc))
             filter == 2 && q.isBlank() -> show(items, getString(R.string.calc_my_bullets_empty))
             !BulletLibraryHook.hasLibrary(this) && filter != 2 && q.isBlank() && items.isEmpty() ->

@@ -486,7 +486,7 @@ class LoadEditActivity : CalcActivity() {
     private fun changeBullet() =
         pickBullet.launch(Intent(this, BulletLibraryActivity::class.java).putExtra(BulletLibraryActivity.EXTRA_UNIFIED, true))
 
-    private val firearmCartridge get() = store.rifles().firstOrNull { it.id == load.rifleId }?.cartridge.orEmpty()
+    private val firearmCartridge get() = com.longrange.dragcurve.exchange.FactoryAmmo.firearmCartridge(store.rifles().firstOrNull { it.id == load.rifleId })
 
     private val factoryAmmo by lazy { com.longrange.dragcurve.exchange.FactoryAmmo.only(store.libraryBullets() + store.userBullets()) }
     private val hasFactoryAmmo get() = factoryAmmo.isNotEmpty()

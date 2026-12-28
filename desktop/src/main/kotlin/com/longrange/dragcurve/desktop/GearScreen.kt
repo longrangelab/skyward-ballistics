@@ -231,7 +231,7 @@ private fun AmmoTab(st: AppState) {
         st.newAmmoBullet = null
         val bullet = st.store.bullet(b)
         // Factory ammo goes on a firearm chambered for it when there is one.
-        val r = filter ?: rifles.firstOrNull { bullet != null && com.longrange.dragcurve.exchange.FactoryAmmo.isFactoryAmmo(bullet) && com.longrange.dragcurve.exchange.FactoryAmmo.fits(bullet.caliber, it.cartridge) } ?: rifles.firstOrNull()
+        val r = filter ?: rifles.firstOrNull { bullet != null && com.longrange.dragcurve.exchange.FactoryAmmo.isFactoryAmmo(bullet) && com.longrange.dragcurve.exchange.FactoryAmmo.fits(bullet.caliber, com.longrange.dragcurve.exchange.FactoryAmmo.firearmCartridge(it)) } ?: rifles.firstOrNull()
         if (r != null) current = newLoad(r.id, bullet)
     }
     MasterDetail(
@@ -481,7 +481,7 @@ private fun AmmoEditor(st: AppState, initial: Load, rifles: List<Rifle>, onSaved
             if (!isNew) CopyToFirearm(st, initial, rifles, onCopied = onSaved)
         })
     }
-    if (pickingAmmo) FactoryAmmoPicker(st, rifles.firstOrNull { it.id == l.rifleId }?.cartridge.orEmpty(), onPick = { b ->
+    if (pickingAmmo) FactoryAmmoPicker(st, com.longrange.dragcurve.exchange.FactoryAmmo.firearmCartridge(rifles.firstOrNull { it.id == l.rifleId }), onPick = { b ->
         pickingAmmo = false
         l = com.longrange.dragcurve.exchange.FactoryAmmo.withBoxSpeed(l.copy(bulletId = b.id, name = BulletSearch.nameAfterPick(l.name, bullet, b)), b, isNew)
         bullet = b

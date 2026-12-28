@@ -186,6 +186,9 @@ object FactoryAmmo {
         return false
     }
 
+    /** What a firearm is chambered for: its cartridge, or its name when the cartridge is blank (many name a rifle "22lr"). */
+    fun firearmCartridge(r: com.longrange.dragcurve.model.Rifle?): String = r?.cartridge?.ifBlank { r.name }.orEmpty()
+
     /** The cartridges in [ammo], most loads first, for the list's filter chips. */
     fun cartridges(ammo: List<Bullet>): List<String> =
         ammo.filter { it.caliber.isNotBlank() }.groupBy { cartridgeKey(it.caliber) }.values
