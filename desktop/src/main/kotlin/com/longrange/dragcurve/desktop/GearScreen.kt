@@ -483,16 +483,16 @@ private fun AmmoEditor(st: AppState, initial: Load, rifles: List<Rifle>, onSaved
     }
     if (pickingAmmo) FactoryAmmoPicker(st, rifles.firstOrNull { it.id == l.rifleId }?.cartridge.orEmpty(), onPick = { b ->
         pickingAmmo = false
+        l = com.longrange.dragcurve.exchange.FactoryAmmo.withBoxSpeed(l.copy(bulletId = b.id, name = BulletSearch.nameAfterPick(l.name, bullet, b)), b, isNew)
         bullet = b
-        l = com.longrange.dragcurve.exchange.FactoryAmmo.withBoxSpeed(l.copy(bulletId = b.id, name = l.name.ifBlank { BulletSearch.title(b) }), b, isNew)
         src = BcSelection.default(b)
         customModel = b.dragModel.takeIf { it != DragModel.CUSTOM } ?: DragModel.G7
         rows = editRows(b.bcPoints)
     }, onClose = { pickingAmmo = false })
     if (picking) BulletPicker(st, onPick = { b ->
         picking = false
+        l = com.longrange.dragcurve.exchange.FactoryAmmo.withBoxSpeed(l.copy(bulletId = b.id, name = BulletSearch.nameAfterPick(l.name, bullet, b)), b, isNew)
         bullet = b
-        l = com.longrange.dragcurve.exchange.FactoryAmmo.withBoxSpeed(l.copy(bulletId = b.id, name = l.name.ifBlank { BulletSearch.title(b) }), b, isNew)
         src = BcSelection.default(b)
         customModel = b.dragModel.takeIf { it != DragModel.CUSTOM } ?: DragModel.G7
         rows = editRows(b.bcPoints)

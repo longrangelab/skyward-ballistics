@@ -53,4 +53,13 @@ class FactoryAmmoSeparateTest {
         assertEquals(listOf("fa-c"), all.filter { FactoryAmmo.inCartridge(it, "17 HMR") }.map { it.id })
         assertEquals(6, all.count { FactoryAmmo.inCartridge(it, null) })
     }
+
+    @Test fun theAmmoNameFollowsANewPickUnlessYouChangedIt() {
+        val hv = ammo("Aguila 22 LR HIGH VELOCITY", ".22 LR")
+        val hp = ammo("Aguila 22 LR HOLLOW POINT", ".22 LR")
+        val search = com.longrange.dragcurve.ui.calc.BulletSearch
+        assertEquals("Aguila 22 LR HOLLOW POINT", search.nameAfterPick("", null, hp))
+        assertEquals("Aguila 22 LR HOLLOW POINT", search.nameAfterPick("Aguila 22 LR HIGH VELOCITY", hv, hp))
+        assertEquals("My squirrel ammo", search.nameAfterPick("My squirrel ammo", hv, hp))
+    }
 }
