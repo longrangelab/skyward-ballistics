@@ -94,6 +94,10 @@ class MoreActivity : CalcActivity() {
                 "bullet library ${if (lib == 0) "not imported" else "($lib bullets)"}, profile databases, importing from other apps") {
                 startActivity(Intent(this@MoreActivity, LibrariesActivity::class.java))
             }
+            val ammo = store.libraryBullets().count { com.longrange.dragcurve.exchange.FactoryAmmo.isFactoryAmmo(it) && it.replacedBy.isEmpty() }
+            if (ammo > 0) nav("Factory ammo", "$ammo", sub = "Rimfire ammo you buy, by cartridge, with its BC and box speed") {
+                startActivity(Intent(this@MoreActivity, BulletLibraryActivity::class.java).putExtra(BulletLibraryActivity.EXTRA_FACTORY, true))
+            }
             val shared = com.longrange.dragcurve.sync.SharedSync.status(this@MoreActivity)
             if (shared.on) {
                 nav("Sync", "", sub = "With ${shared.fileName} · " + (if (shared.lastSyncAt == 0L) "not synced yet" else

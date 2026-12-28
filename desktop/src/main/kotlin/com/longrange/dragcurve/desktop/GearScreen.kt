@@ -229,8 +229,10 @@ private fun AmmoTab(st: AppState) {
     LaunchedEffect(st.newAmmoBullet) {
         val b = st.newAmmoBullet ?: return@LaunchedEffect
         st.newAmmoBullet = null
-        val r = filter ?: rifles.firstOrNull()
-        if (r != null) current = newLoad(r.id, st.store.bullet(b))
+        val bullet = st.store.bullet(b)
+        // Factory ammo goes on a firearm chambered for it when there is one.
+        val r = filter ?: rifles.firstOrNull { bullet != null && com.longrange.dragcurve.exchange.FactoryAmmo.isFactoryAmmo(bullet) && com.longrange.dragcurve.exchange.FactoryAmmo.fits(bullet.caliber, com.longrange.dragcurve.exchange.FactoryAmmo.firearmCartridge(it)) } ?: rifles.firstOrNull()
+        if (r != null) current = newLoad(r.id, bullet)
     }
     MasterDetail(
         loads, { it.id }, { it.name },
@@ -373,6 +375,8 @@ private fun AmmoEditor(st: AppState, initial: Load, rifles: List<Rifle>, onSaved
     var temps by remember { mutableStateOf(tempEditRows(initial.tempSpeeds)) }
     var tempsError by remember { mutableStateOf<String?>(null) }
     var picking by remember { mutableStateOf(false) }
+    var pickingAmmo by remember { mutableStateOf(false) }
+    val hasFactoryAmmo = remember(st.rev) { store.libraryBullets().any { com.longrange.dragcurve.exchange.FactoryAmmo.isFactoryAmmo(it) } }
     val bad = remember { Bad() }
 
     ScrollColumn(Modifier.fillMaxSize()) {
@@ -383,12 +387,14 @@ private fun AmmoEditor(st: AppState, initial: Load, rifles: List<Rifle>, onSaved
                 Dropdown("Firearm", rifles.firstOrNull { it.id == l.rifleId }, rifles, { it.name }, { l = l.copy(rifleId = it.id) }, Modifier.weight(1f))
             }
         }
-        Section("Bullet") {
+        val isAmmo = bullet?.let { com.longrange.dragcurve.exchange.FactoryAmmo.isFactoryAmmo(it) } == true
+        Section(when { isAmmo -> "Factory ammo"; bullet == null && hasFactoryAmmo -> "Factory ammo or a bullet"; else -> "Bullet" }) {
             val b = bullet
-            if (b == null) Text(if (l.bulletId.isEmpty()) "No bullet chosen yet." else "This ammo's bullet is missing.", color = MaterialTheme.colorScheme.error)
+            if (b == null) Text(if (l.bulletId.isEmpty()) (if (hasFactoryAmmo) "Choose the factory ammo you bought, or a bullet for handloads." else "No bullet chosen yet.")
+                else "This ammo's bullet is missing.", color = if (l.bulletId.isEmpty()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
             else {
                 Text(BulletSearch.title(b), fontWeight = FontWeight.SemiBold)
-                Note(BulletSearch.sourceLabel(b) + " · " + BulletSearch.subtitle(b))
+                Note(if (isAmmo) factoryLine(b, fmt) else BulletSearch.sourceLabel(b) + " · " + BulletSearch.subtitle(b))
                 val newer = b.replacedBy.takeIf { it.isNotEmpty() }?.let { store.bullet(it) }
                 if (newer != null) {
                     Text("Newer data for this bullet. The library was updated: " + BulletGroups.change(b, newer) +
@@ -401,7 +407,10 @@ private fun AmmoEditor(st: AppState, initial: Load, rifles: List<Rifle>, onSaved
                     }) { Text("Use the newer data") }
                 }
             }
-            OutlinedButton(onClick = { picking = true }) { Text(if (b == null) "Choose bullet…" else "Change bullet…") }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (hasFactoryAmmo) OutlinedButton(onClick = { pickingAmmo = true }) { Text(if (isAmmo) "Change factory ammo…" else if (b == null) "Choose factory ammo…" else "Use factory ammo instead…") }
+                OutlinedButton(onClick = { picking = true }) { Text(if (isAmmo) "Use a bullet instead…" else if (b == null) "Choose bullet…" else "Change bullet…") }
+            }
             if (b != null) {
                 val choices = BcSelection.choices(b)
                 Dropdown("Drag data to use", src, choices, { it.label }, { src = it }, Modifier.fillMaxWidth())
@@ -472,19 +481,27 @@ private fun AmmoEditor(st: AppState, initial: Load, rifles: List<Rifle>, onSaved
             if (!isNew) CopyToFirearm(st, initial, rifles, onCopied = onSaved)
         })
     }
-    if (picking) BulletPicker(st, onPick = { b ->
-        picking = false
+    if (pickingAmmo) FactoryAmmoPicker(st, com.longrange.dragcurve.exchange.FactoryAmmo.firearmCartridge(rifles.firstOrNull { it.id == l.rifleId }), onPick = { b ->
+        pickingAmmo = false
+        l = com.longrange.dragcurve.exchange.FactoryAmmo.withBoxSpeed(l.copy(bulletId = b.id, name = BulletSearch.nameAfterPick(l.name, bullet, b)), b, isNew)
         bullet = b
-        l = com.longrange.dragcurve.exchange.FactoryAmmo.withBoxSpeed(l.copy(bulletId = b.id, name = l.name.ifBlank { BulletSearch.title(b) }), b, isNew)
         src = BcSelection.default(b)
         customModel = b.dragModel.takeIf { it != DragModel.CUSTOM } ?: DragModel.G7
         rows = editRows(b.bcPoints)
-    }, onClose = { picking = false })
+    }, onClose = { pickingAmmo = false })
+    if (picking) BulletPicker(st, onPick = { b ->
+        picking = false
+        l = com.longrange.dragcurve.exchange.FactoryAmmo.withBoxSpeed(l.copy(bulletId = b.id, name = BulletSearch.nameAfterPick(l.name, bullet, b)), b, isNew)
+        bullet = b
+        src = BcSelection.default(b)
+        customModel = b.dragModel.takeIf { it != DragModel.CUSTOM } ?: DragModel.G7
+        rows = editRows(b.bcPoints)
+    }, onClose = { picking = false }, onFactoryAmmo = if (hasFactoryAmmo) ({ picking = false; pickingAmmo = true }) else null)
 }
 
 @Composable
-fun BulletPicker(st: AppState, onPick: (Bullet) -> Unit, onClose: () -> Unit) {
-    val all = remember(st.rev) { BulletGroups.group(BulletBook.ordered(st.store.userBullets() + st.store.libraryBullets())) }
+fun BulletPicker(st: AppState, onPick: (Bullet) -> Unit, onClose: () -> Unit, onFactoryAmmo: (() -> Unit)? = null) {
+    val all = remember(st.rev) { BulletGroups.group(BulletBook.ordered(com.longrange.dragcurve.exchange.FactoryAmmo.bulletsOnly(st.store.userBullets() + st.store.libraryBullets()))) }
     var q by remember { mutableStateOf("") }
     val shown = remember(all, q) { all.filter { g -> g.members.any { BulletSearch.matches(it, q) } } }
     AlertDialog(
@@ -495,6 +512,13 @@ fun BulletPicker(st: AppState, onPick: (Bullet) -> Unit, onClose: () -> Unit) {
                 TextBox("Search: maker, name, calibre or weight (e.g. 140 eld)", q, { q = it }, Modifier.fillMaxWidth())
                 if (all.isEmpty()) Note("No bullets yet. Add your own under My gear > My bullets, or import a bullet library under Bullet library.")
                 else Note("${shown.size} of ${all.size} bullets")
+                if (shown.isEmpty() && q.isNotBlank() && onFactoryAmmo != null) {
+                    val ammo = remember(st.rev, q) { com.longrange.dragcurve.exchange.FactoryAmmo.only(st.store.libraryBullets()).count { BulletSearch.matches(it, q) } }
+                    if (ammo > 0) {
+                        Note("No bullets match, but $ammo factory ammo do. Factory ammo has its own list.")
+                        OutlinedButton(onClick = onFactoryAmmo) { Text("Choose factory ammo…") }
+                    }
+                }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     items(shown.take(500), key = { it.key }) { g ->
                         val b = g.default
@@ -504,6 +528,37 @@ fun BulletPicker(st: AppState, onPick: (Bullet) -> Unit, onClose: () -> Unit) {
                             g.others.forEach { o ->
                                 TextButton(onClick = { onPick(o) }) { Text("Or from " + BulletSearch.sourceLabel(o) + ": " + BulletGroups.dataKind(o)) }
                             }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+    )
+}
+
+/** Factory ammo's own chooser: a cartridge filter that opens on the firearm's cartridge, then search. */
+@Composable
+fun FactoryAmmoPicker(st: AppState, firearmCartridge: String, onPick: (Bullet) -> Unit, onClose: () -> Unit) {
+    val fmt = Fmt(st.settings)
+    val ammo = remember(st.rev) { BulletBook.ordered(com.longrange.dragcurve.exchange.FactoryAmmo.only(st.store.libraryBullets() + st.store.userBullets())).filter { it.replacedBy.isEmpty() } }
+    val cartridges = remember(ammo) { com.longrange.dragcurve.exchange.FactoryAmmo.cartridges(ammo) }
+    var cartridge by remember { mutableStateOf(com.longrange.dragcurve.exchange.FactoryAmmo.cartridgeFor(ammo, firearmCartridge)) }
+    var q by remember { mutableStateOf("") }
+    val shown = remember(ammo, cartridge, q) { ammo.filter { com.longrange.dragcurve.exchange.FactoryAmmo.inCartridge(it, cartridge) && BulletSearch.matches(it, q) } }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Choose the factory ammo") },
+        text = {
+            Column(Modifier.width(620.dp).height(520.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Dropdown("Cartridge", cartridge, listOf<String?>(null) + cartridges, { it ?: "All cartridges" }, { cartridge = it }, Modifier.fillMaxWidth(), placeholder = "All cartridges")
+                TextBox("Search: brand, name or weight (e.g. cci 40)", q, { q = it }, Modifier.fillMaxWidth())
+                Note("${shown.size} of ${ammo.size} factory ammo")
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(shown, key = { it.id }) { b ->
+                        Column(Modifier.fillMaxWidth().clickable { onPick(b) }.padding(vertical = 6.dp, horizontal = 4.dp)) {
+                            Text(BulletSearch.title(b), fontWeight = FontWeight.SemiBold)
+                            Note(factoryLine(b, fmt))
                         }
                     }
                 }
