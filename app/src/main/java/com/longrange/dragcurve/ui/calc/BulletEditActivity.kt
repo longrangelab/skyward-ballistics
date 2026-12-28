@@ -106,7 +106,30 @@ class BulletEditActivity : CalcActivity() {
         scroll.post { scroll.scrollTo(0, y) }
     }
 
+    /** A button to start ammo with this bullet, so a bullet you made (or found in the library) can be shot from a firearm. */
+    private fun makeAmmoRow() {
+        if (isNew) return
+        form.group {
+            nav("Make ammo with this bullet", "", sub = "Choose the firearm, then set the speed and zero") { makeAmmo() }
+        }
+    }
+
+    private fun makeAmmo() {
+        if (!readOnly && snapshot() != initial) return alert("Save the bullet first", "Save your changes to this bullet, then make ammo with it.")
+        val rifles = store.rifles()
+        fun open(rifleId: String) = startActivity(android.content.Intent(this, LoadEditActivity::class.java)
+            .putExtra(LoadEditActivity.EXTRA_RIFLE, rifleId).putExtra(LoadEditActivity.EXTRA_BULLET, b.id))
+        when (rifles.size) {
+            0 -> alert("Add a firearm first", "Ammo belongs to a firearm. Add one in My Gear, then make ammo with this bullet.")
+            1 -> open(rifles[0].id)
+            else -> com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle("Which firearm is this ammo for?")
+                .setItems(rifles.map { r -> listOf(r.name, r.cartridge).filter { it.isNotBlank() }.joinToString(" · ") }.toTypedArray()) { _, i -> open(rifles[i].id) }
+                .setNegativeButton(android.R.string.cancel, null).show()
+        }
+    }
+
     private fun renderLibrary() {
+        makeAmmoRow()
         form.header("Bullet")
         form.group {
             info("Maker", b.maker.ifBlank { "—" })
@@ -146,6 +169,7 @@ class BulletEditActivity : CalcActivity() {
     }
 
     private fun renderEditable() {
+        makeAmmoRow()
         form.header("Bullet")
         form.group {
             text("Name", b.name, { b = b.copy(name = it) }, hint = "e.g. 140 ELD-M")
