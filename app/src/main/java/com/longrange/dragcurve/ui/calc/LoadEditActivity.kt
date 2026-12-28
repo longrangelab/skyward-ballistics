@@ -43,9 +43,10 @@ class LoadEditActivity : CalcActivity() {
         val id = res.data?.getStringExtra(BulletLibraryActivity.RESULT_ID)
         val b = id?.let { store.bullet(it) }
         if (res.resultCode == Activity.RESULT_OK && b != null) {
+            val before = bullet
             bullet = b; bulletIsNew = false
             load = com.longrange.dragcurve.exchange.FactoryAmmo.withBoxSpeed(load.copy(bulletId = b.id), b, isNew)
-            if (load.name.isBlank()) load = load.copy(name = BulletSearch.title(b))
+            load = load.copy(name = BulletSearch.nameAfterPick(load.name, before, b))
             resetDrag(BcSelection.default(b))
             render()
         }

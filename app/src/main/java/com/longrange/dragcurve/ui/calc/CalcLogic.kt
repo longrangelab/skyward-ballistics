@@ -244,6 +244,10 @@ object BulletSearch {
     fun title(b: Bullet): String =
         if (b.maker.isNotBlank() && !b.name.startsWith(b.maker, ignoreCase = true)) "${b.maker} ${b.name}" else b.name
 
+    /** The ammo's name after picking [picked] instead of [before]: a blank name, or one that was just [before]'s, follows the pick. */
+    fun nameAfterPick(name: String, before: Bullet?, picked: Bullet): String =
+        if (name.isBlank() || (before != null && before.name.isNotBlank() && name == title(before))) title(picked) else name
+
     fun subtitle(b: Bullet): String {
         val parts = mutableListOf(Num.trim(b.diameterIn, 3) + " in", Num.trim(b.weightGr, 1) + " gr")
         b.lengthIn?.let { parts += "L " + Num.trim(it, 3) }
