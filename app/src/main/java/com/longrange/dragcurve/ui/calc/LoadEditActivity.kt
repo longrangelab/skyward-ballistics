@@ -37,6 +37,9 @@ class LoadEditActivity : CalcActivity() {
         if (res.resultCode == Activity.RESULT_OK && res.data?.getBooleanExtra(BulletLibraryActivity.RESULT_MANUAL, false) == true) {
             enterOwnBc(); return@registerForActivityResult
         }
+        if (res.resultCode == Activity.RESULT_OK && res.data?.getBooleanExtra(BulletLibraryActivity.RESULT_FACTORY, false) == true) {
+            chooseFactoryAmmo(); return@registerForActivityResult
+        }
         val id = res.data?.getStringExtra(BulletLibraryActivity.RESULT_ID)
         val b = id?.let { store.bullet(it) }
         if (res.resultCode == Activity.RESULT_OK && b != null) {
@@ -186,9 +189,20 @@ class LoadEditActivity : CalcActivity() {
         form.header("Name")
         form.group { text(null, l.name, { load = load.copy(name = it) }, hint = "Ammo Name") }
 
-        form.header("Bullet")
+        val factory = com.longrange.dragcurve.exchange.FactoryAmmo.isFactoryAmmo(b)
+        val blank = bulletIsNew && b.name.isBlank()
+        val offerFactory = !factory && hasFactoryAmmo && (isNew || factoryForFirearm)
+        form.header(when { factory -> "Factory ammo"; blank && offerFactory -> "Factory ammo or a bullet"; else -> "Bullet" })
         form.group {
-            nav(getString(R.string.calc_bullet), if (bulletIsNew && b.name.isBlank()) "My own BC" else BulletSearch.title(b),
+            if (factory) {
+                nav("Factory ammo", BulletSearch.title(b), sub = listOfNotNull(b.caliber.takeIf { it.isNotBlank() },
+                    com.longrange.dragcurve.exchange.FactoryAmmo.boxFps(b)?.let { "box speed " + Num.trim(Units.toDisplay(Quantity.VELOCITY, it, settings), 0) + " " + Units.label(Quantity.VELOCITY, settings) })
+                    .joinToString(" · ") + ". Tap to choose other factory ammo") { chooseFactoryAmmo() }
+                nav("Use a bullet instead", "", sub = "For handloads, or a bullet of your own") { changeBullet() }
+            } else if (offerFactory) {
+                nav("Factory ammo", if (blank) "Choose" else "", sub = if (blank) "Ammo you buy: its bullet, BC and box speed fill in" else "Use factory ammo instead of this bullet") { chooseFactoryAmmo() }
+            }
+            if (!factory) nav(getString(R.string.calc_bullet), if (blank) "My own BC" else BulletSearch.title(b),
                 sub = when {
                     isLibrary -> BulletSearch.sourceLabel(b) + ". Tap to search for another bullet"
                     b.category == EmpiricalLink.EP_BULLET_CATEGORY -> "made from Empirical's single BC. Tap to swap for a library bullet"
@@ -470,6 +484,16 @@ class LoadEditActivity : CalcActivity() {
 
     private fun changeBullet() =
         pickBullet.launch(Intent(this, BulletLibraryActivity::class.java).putExtra(BulletLibraryActivity.EXTRA_UNIFIED, true))
+
+    private val firearmCartridge get() = store.rifles().firstOrNull { it.id == load.rifleId }?.cartridge.orEmpty()
+
+    private val factoryAmmo by lazy { com.longrange.dragcurve.exchange.FactoryAmmo.only(store.libraryBullets() + store.userBullets()) }
+    private val hasFactoryAmmo get() = factoryAmmo.isNotEmpty()
+    private val factoryForFirearm get() = com.longrange.dragcurve.exchange.FactoryAmmo.cartridgeFor(factoryAmmo, firearmCartridge) != null
+
+    private fun chooseFactoryAmmo(): Unit =
+        pickBullet.launch(Intent(this, BulletLibraryActivity::class.java).putExtra(BulletLibraryActivity.EXTRA_FACTORY, true)
+            .putExtra(BulletLibraryActivity.EXTRA_PICK, true).putExtra(BulletLibraryActivity.EXTRA_CARTRIDGE, firearmCartridge))
 
     private fun enterOwnBc() {
         if (bulletIsNew && bullet.name.isBlank()) return

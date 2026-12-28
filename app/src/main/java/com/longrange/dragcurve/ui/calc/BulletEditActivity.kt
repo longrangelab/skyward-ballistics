@@ -5,6 +5,7 @@ import android.view.Menu
 import android.view.MenuItem
 import android.widget.ScrollView
 import com.longrange.dragcurve.R
+import com.longrange.dragcurve.exchange.FactoryAmmo
 import com.longrange.dragcurve.model.Bullet
 import com.longrange.dragcurve.model.DragModel
 
@@ -110,7 +111,8 @@ class BulletEditActivity : CalcActivity() {
     private fun makeAmmoRow() {
         if (isNew) return
         form.group {
-            nav("Make ammo with this bullet", "", sub = "Choose the firearm, then set the speed and zero") { makeAmmo() }
+            if (FactoryAmmo.isFactoryAmmo(b)) nav("Add this ammo to a firearm", "", sub = "Choose the firearm; the box speed fills in, then set your zero") { makeAmmo() }
+            else nav("Make ammo with this bullet", "", sub = "Choose the firearm, then set the speed and zero") { makeAmmo() }
         }
     }
 
@@ -130,11 +132,14 @@ class BulletEditActivity : CalcActivity() {
 
     private fun renderLibrary() {
         makeAmmoRow()
-        form.header("Bullet")
+        val factory = FactoryAmmo.isFactoryAmmo(b)
+        form.header(if (factory) "Factory ammo" else "Bullet")
         form.group {
             info("Maker", b.maker.ifBlank { "—" })
-            info("Caliber", b.caliber.ifBlank { "—" })
-            if (b.category.isNotBlank()) info("Type", b.category)
+            info(if (factory) "Cartridge" else "Caliber", b.caliber.ifBlank { "—" })
+            FactoryAmmo.boxFps(b)?.let { info("Box speed", Num.trim(Units.toDisplay(Quantity.VELOCITY, it, settings), 0) + " " + Units.label(Quantity.VELOCITY, settings),
+                sub = "What the maker prints; your rifle's speed may differ") }
+            if (!factory && b.category.isNotBlank()) info("Type", b.category)
             info("Diameter", Num.trim(b.diameterIn, 3) + " in")
             info("Weight", Num.trim(b.weightGr, 1) + " gr")
             info("Length", b.lengthIn?.let { Num.trim(it, 4) + " in" } ?: "—")
@@ -158,7 +163,8 @@ class BulletEditActivity : CalcActivity() {
         }
         originText(b)?.let { form.header("Where this data came from"); form.note(it) }
         if (b.notes.isNotBlank()) { form.header("Notes"); form.note(b.notes) }
-        form.note("Library bullets are read-only. Use ⋮ → Copy to my bullets to make an editable copy.")
+        form.note(if (factory) "Factory ammo from the library is read-only. Use ⋮ → Copy to my bullets to make an editable copy."
+            else "Library bullets are read-only. Use ⋮ → Copy to my bullets to make an editable copy.")
     }
 
     private fun mark(row: Form.NumberRow, problem: String?, helper: String) {
