@@ -145,8 +145,11 @@ object FactoryAmmo {
 
     // ---- Keeping factory ammo apart from bullets ----
 
-    /** Bullets only: the bullet library and bullet pickers leave factory ammo out, it has its own list. */
-    fun bulletsOnly(bullets: List<Bullet>): List<Bullet> = bullets.filterNot { isFactoryAmmo(it) }
+    /**
+     * Bullets only: the bullet library and bullet pickers leave the library's factory ammo out, it has its own list.
+     * Your own bullets always stay, even a copy of factory ammo (it keeps the factory ammo category), so nothing you made moves.
+     */
+    fun bulletsOnly(bullets: List<Bullet>): List<Bullet> = bullets.filterNot { isFactoryAmmo(it) && it.source == "library" }
 
     /** Factory ammo only, for its own list. */
     fun only(bullets: List<Bullet>): List<Bullet> = bullets.filter { isFactoryAmmo(it) }

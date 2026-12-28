@@ -43,6 +43,9 @@ class FactoryAmmoSeparateTest {
         val all = listOf(bullet, ammo("a", ".22 LR"), ammo("b", ".17 HMR"))
         assertEquals(listOf("b1"), FactoryAmmo.bulletsOnly(all).map { it.id })
         assertEquals(listOf("fa-a", "fa-b"), FactoryAmmo.only(all).map { it.id })
+        // A copy of factory ammo in My bullets keeps its category; it must stay with your bullets.
+        val mine = com.longrange.dragcurve.ui.calc.BulletBook.copyOf(ammo("a", ".22 LR"), "u1", emptyList())
+        assertEquals(listOf("b1", "u1"), FactoryAmmo.bulletsOnly(all + mine).map { it.id })
     }
 
     @Test fun theListOpensOnTheFirearmsCartridge() {
