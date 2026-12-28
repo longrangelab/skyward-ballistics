@@ -16,6 +16,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.longrange.dragcurve.exchange.FactoryAmmo
 import com.longrange.dragcurve.model.Bullet
 import com.longrange.dragcurve.model.DragModel
 import com.longrange.dragcurve.store.newId
@@ -41,9 +44,18 @@ import kotlinx.coroutines.withContext
 @Composable
 fun LibraryScreen(st: AppState) {
     val store = st.store
-    val lib = remember(st.rev) { store.libraryBullets().filter { it.replacedBy.isEmpty() } }
+    val all = remember(st.rev) { store.libraryBullets().filter { it.replacedBy.isEmpty() } }
+    // Bullets and factory ammo are listed apart: a bullet is a part you add a speed to, factory ammo is a box you buy.
+    val lib = remember(all) { FactoryAmmo.bulletsOnly(all) }
+    val ammo = remember(all) { FactoryAmmo.only(all) }
+    val cartridges = remember(ammo) { FactoryAmmo.cartridges(ammo) }
+    var tab by remember { mutableStateOf(0) }
+    val factory = tab == 1 && ammo.isNotEmpty()
+    var cartridge by remember { mutableStateOf<String?>(null) }
     var q by remember { mutableStateOf("") }
-    val shown = remember(lib, q) { lib.filter { BulletSearch.matches(it, q) } }
+    val shown = remember(lib, ammo, factory, cartridge, q) {
+        (if (factory) ammo.filter { FactoryAmmo.inCartridge(it, cartridge) } else lib).filter { BulletSearch.matches(it, q) }
+    }
     var current by remember { mutableStateOf<Bullet?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -62,26 +74,35 @@ fun LibraryScreen(st: AppState) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenTitle("Bullet library", "Bullets with measured drag data to pick for your ammo. The library is not built in: import the Skyward bullet library file (the same file the phone uses).")
+        ScreenTitle(if (ammo.isNotEmpty()) "Bullets and factory ammo" else "Bullet library", "Bullets with measured drag data to pick for your ammo. The library is not built in: import the Skyward bullet library file (the same file the phone uses)." +
+            if (ammo.isNotEmpty()) " Factory ammo (boxes of rimfire ammo you buy) has its own tab." else "")
+        if (ammo.isNotEmpty()) {
+            TabRow(selectedTabIndex = tab) {
+                listOf("Bullets (${"%,d".format(lib.size)})", "Factory ammo (${ammo.size})").forEachIndexed { i, t ->
+                    Tab(selected = tab == i, onClick = { tab = i; current = null; q = "" }, text = { Text(t) })
+                }
+            }
+            Gap(12)
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(onClick = { import() }, enabled = !busy) { Text(if (busy) "Importing…" else if (lib.isEmpty()) "Import bullet library file…" else "Import or update library…") }
-            if (lib.isNotEmpty()) {
+            if (!factory) Button(onClick = { import() }, enabled = !busy) { Text(if (busy) "Importing…" else if (all.isEmpty()) "Import bullet library file…" else "Import or update library…") }
+            if (!factory && all.isNotEmpty()) {
                 OutlinedButton(onClick = {
                     val f = FilePicker.save("Save the bullet library", st.data.defaultExportName("bullet-library")) ?: return@OutlinedButton
                     runCatching { st.data.exportLibrary(f) }
-                        .onSuccess { st.tell("Library saved", "Saved ${lib.size} bullets to\n${f.absolutePath}") }
+                        .onSuccess { st.tell("Library saved", "Saved ${all.size} bullets to\n${f.absolutePath}") }
                         .onFailure { e -> st.tell("Couldn't save", e.message ?: e.toString()) }
                 }) { Text("Save library to a file…") }
                 TextButton(onClick = {
-                    st.ask("Remove the bullet library?", "All ${lib.size} library bullets are removed from this computer. A safety copy is taken first. You can import the file again at any time.", "Remove") {
+                    st.ask("Remove the bullet library?", "All ${all.size} library bullets are removed from this computer. A safety copy is taken first. You can import the file again at any time.", "Remove") {
                         if (store.clearBulletLibrary()) { current = null; st.changed() }
                         else st.tell("Can't remove the library", "Some of your ammo uses library bullets. Change or delete that ammo first.")
                     }
                 }) { Text("Remove library") }
             }
         }
-        Gap(12)
-        if (lib.isEmpty()) {
+        if (!factory) Gap(12)
+        if (all.isEmpty()) {
             Section("No bullet library yet") {
                 Note("Use the same library file you imported on the phone (on the phone: More > Libraries > Export bullet library… saves a copy), then press Import. " +
                     "You can still enter bullets yourself under My gear > My bullets.")
@@ -90,8 +111,15 @@ fun LibraryScreen(st: AppState) {
         }
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             Column(Modifier.width(440.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextBox("Search: maker, name, calibre or weight (e.g. 6.5 140)", q, { q = it }, Modifier.fillMaxWidth())
-                Note("${shown.size} of ${lib.size} bullets")
+                if (factory) {
+                    Dropdown("Cartridge", cartridge, listOf<String?>(null) + cartridges, { it ?: "All cartridges" }, { cartridge = it; current = null },
+                        Modifier.fillMaxWidth(), placeholder = "All cartridges")
+                    TextBox("Search factory ammo: brand, name or weight (e.g. cci 40)", q, { q = it }, Modifier.fillMaxWidth())
+                    Note("${shown.size} of ${ammo.size} factory ammo")
+                } else {
+                    TextBox("Search: maker, name, calibre or weight (e.g. 6.5 140)", q, { q = it }, Modifier.fillMaxWidth())
+                    Note("${shown.size} of ${lib.size} bullets")
+                }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     items(shown, key = { it.id }) { b ->
                         val sel = b.id == current?.id
@@ -99,7 +127,7 @@ fun LibraryScreen(st: AppState) {
                             colors = CardDefaults.cardColors(containerColor = if (sel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow)) {
                             Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                                 Text(BulletSearch.title(b), fontWeight = FontWeight.SemiBold)
-                                Note(BulletSearch.subtitle(b))
+                                Note(if (factory) factoryLine(b, fmt) else BulletSearch.subtitle(b))
                             }
                         }
                     }
@@ -107,14 +135,19 @@ fun LibraryScreen(st: AppState) {
             }
             ScrollColumn(Modifier.weight(1f).fillMaxHeight()) {
                 val b = current
-                if (b == null) Note("Choose a bullet to see its data and make ammo with it.")
+                if (b == null) Note(if (factory) "Choose factory ammo to see its data and add it to a firearm." else "Choose a bullet to see its data and make ammo with it.")
                 else {
+                    val isAmmo = FactoryAmmo.isFactoryAmmo(b)
                     Text(BulletSearch.title(b), style = MaterialTheme.typography.titleLarge)
-                    Section("Bullet") {
+                    Section(if (isAmmo) "Factory ammo" else "Bullet") {
                         Note(BulletSearch.sourceLabel(b))
+                        if (isAmmo) {
+                            if (b.caliber.isNotBlank()) Text("Cartridge: ${b.caliber}")
+                            FactoryAmmo.boxFps(b)?.let { Text("Box speed: ${fmt.withUnit(Quantity.VELOCITY, it)} (what the maker prints; your rifle's speed may differ)") }
+                        }
                         Text("Diameter ${Num.trim(b.diameterIn, 4)} in · weight ${Num.trim(b.weightGr, 1)} gr" +
                             (b.lengthIn?.let { " · length ${Num.trim(it, 3)} in" } ?: ""))
-                        if (b.caliber.isNotBlank()) Text("Calibre: ${b.caliber}")
+                        if (!isAmmo && b.caliber.isNotBlank()) Text("Calibre: ${b.caliber}")
                         if (b.dragCurve.size >= 2) Text("Measured drag curve: ${b.dragCurve.size} points, from Mach ${Num.fixed(b.dragCurve.minOf { it.mach }, 2)} to ${Num.fixed(b.dragCurve.maxOf { it.mach }, 2)}")
                         com.longrange.dragcurve.ui.calc.BcSelection.curveProblem(b)?.let { Text("⚠ This drag curve can't be right. $it") }
                         com.longrange.dragcurve.engine.DragCheck.bullet(b).rows?.let { Text("⚠ These BC rows can't be right. $it") }
@@ -130,7 +163,7 @@ fun LibraryScreen(st: AppState) {
                         Button(onClick = {
                             if (store.rifles().isEmpty()) st.tell("Add a firearm first", "Ammo belongs to a firearm. Add one under My gear > Firearms, then come back.")
                             else { st.newAmmoBullet = b.id; st.screen = Screen.GEAR }
-                        }) { Text("Make ammo with this bullet") }
+                        }) { Text(if (isAmmo) "Add this ammo to a firearm" else "Make ammo with this bullet") }
                         OutlinedButton(onClick = {
                             val copy = BulletBook.copyOf(b, newId(), store.userBullets().map { it.name })
                             store.saveUserBullet(copy); st.changed()
@@ -149,3 +182,11 @@ fun LibraryScreen(st: AppState) {
         }
     }
 }
+
+/** One factory ammo's list line: cartridge, box speed, weight and BC. */
+internal fun factoryLine(b: Bullet, fmt: Fmt): String = listOfNotNull(
+    b.caliber.takeIf { it.isNotBlank() },
+    FactoryAmmo.boxFps(b)?.let { "box " + fmt.withUnit(Quantity.VELOCITY, it) },
+    Num.trim(b.weightGr, 1) + " gr",
+    b.bcPoints.firstOrNull()?.let { "${b.dragModel.name} ${Num.trim(it.bc, 3)}" },
+).joinToString(" · ")

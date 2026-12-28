@@ -214,7 +214,11 @@ class BulletLibraryActivity : CalcListActivity() {
     private var pick = false
     private var unified = false
     private var copySource = false
+    /** Factory ammo's own list instead of the bullets. */
+    private var factory = false
     private var filter = 0
+    /** The cartridge chip picked in the factory ammo list; null is every cartridge. */
+    private var cartridge: String? = null
     private lateinit var search: EditText
     private var all: List<Bullet> = emptyList()
     private var groups: List<BulletGroups.Group> = emptyList()
@@ -239,11 +243,13 @@ class BulletLibraryActivity : CalcListActivity() {
         super.onCreate(savedInstanceState)
         copySource = intent.getBooleanExtra(EXTRA_COPY_SOURCE, false)
         unified = intent.getBooleanExtra(EXTRA_UNIFIED, false)
+        factory = intent.getBooleanExtra(EXTRA_FACTORY, false)
         pick = copySource || unified || intent.getBooleanExtra(EXTRA_PICK, false)
         val startFilter = intent.getIntExtra(EXTRA_FILTER, 0).coerceIn(0, 2)
         filter = savedInstanceState?.getInt("filter") ?: startFilter
         if (unified) filter = 0
         val title = when {
+            factory -> if (pick) "Choose the factory ammo" else "Factory ammo"
             unified -> "Choose the bullet"
             copySource -> "Copy from a bullet"
             pick -> getString(R.string.calc_bullet)
@@ -266,7 +272,19 @@ class BulletLibraryActivity : CalcListActivity() {
         })
         val chips = findViewById<ChipGroup>(R.id.filters)
         chips.visibility = if (unified) View.GONE else View.VISIBLE
-        listOf("All", "Library", "My bullets").forEachIndexed { i, t ->
+        if (factory) {
+            val ammo = com.longrange.dragcurve.exchange.FactoryAmmo.only(store.libraryBullets() + store.userBullets())
+            val carts = com.longrange.dragcurve.exchange.FactoryAmmo.cartridges(ammo)
+            cartridge = if (savedInstanceState != null) savedInstanceState.getString("cartridge")
+                else intent.getStringExtra(EXTRA_CARTRIDGE)?.let { com.longrange.dragcurve.exchange.FactoryAmmo.cartridgeFor(ammo, it) }
+            (listOf<String?>(null) + carts).forEach { c ->
+                chips.addView(Chip(this).apply {
+                    id = View.generateViewId(); text = c ?: "All"; isCheckable = true; isChecked = c == cartridge
+                    setOnClickListener { cartridge = c; refresh() }
+                })
+            }
+            (findViewById<View>(R.id.searchBox) as com.google.android.material.textfield.TextInputLayout).hint = "Search factory ammo: brand, name, 40gr…"
+        } else listOf("All", "Library", "My bullets").forEachIndexed { i, t ->
             chips.addView(Chip(this).apply {
                 id = View.generateViewId(); text = t; isCheckable = true; isChecked = i == filter
                 setOnClickListener { filter = i; refresh() }
@@ -281,7 +299,7 @@ class BulletLibraryActivity : CalcListActivity() {
             }
         }
         findViewById<com.google.android.material.button.MaterialButton>(R.id.addTop).apply {
-            visibility = if (copySource || unified) View.GONE else View.VISIBLE
+            visibility = if (copySource || unified || factory) View.GONE else View.VISIBLE
             text = getString(if (pick) R.string.calc_add_new_bullet else R.string.calc_add_bullet)
             setOnClickListener { addBullet() }
         }
@@ -291,6 +309,7 @@ class BulletLibraryActivity : CalcListActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt("filter", filter)
+        outState.putString("cartridge", cartridge)
     }
 
     override fun onResume() { super.onResume(); reload() }
@@ -312,28 +331,46 @@ class BulletLibraryActivity : CalcListActivity() {
     }
 
     private fun reload() {
-        all = BulletBook.ordered(store.userBullets() + store.libraryBullets())
+        val both = BulletBook.ordered(store.userBullets() + store.libraryBullets())
+        all = if (factory) com.longrange.dragcurve.exchange.FactoryAmmo.only(both) else com.longrange.dragcurve.exchange.FactoryAmmo.bulletsOnly(both)
         refresh()
     }
 
     private fun refresh() {
         val q = search.text?.toString().orEmpty()
-        val pool = all.filter { filter == 0 || (filter == 1) == (it.source == "library") }
+        val pool = if (factory) all.filter { com.longrange.dragcurve.exchange.FactoryAmmo.inCartridge(it, cartridge) }
+            else all.filter { filter == 0 || (filter == 1) == (it.source == "library") }
         groups = BulletGroups.group(pool, BulletSources.preferred(this)).filter { g -> g.members.any { BulletSearch.matches(it, q) } }
         val items = groups.map { g ->
             val b = g.default
             val also = g.others.map { BulletSearch.sourceLabel(it) }.distinct().takeIf { it.isNotEmpty() }?.let { "also in " + it.joinToString(", ") }
-            ProfileItem(b.id, BulletSearch.title(b), listOfNotNull(b.caliber.takeIf { it.isNotBlank() }, BulletSearch.subtitle(b), also).joinToString(" · "),
+            val sub = if (factory) listOfNotNull(b.caliber.takeIf { it.isNotBlank() }, boxSpeed(b), Num.trim(b.weightGr, 1) + " gr",
+                b.bcPoints.firstOrNull()?.let { "${b.dragModel.name} ${Num.trim(it.bc, 3)}" }).joinToString(" · ")
+                else listOfNotNull(b.caliber.takeIf { it.isNotBlank() }, BulletSearch.subtitle(b), also).joinToString(" · ")
+            ProfileItem(b.id, BulletSearch.title(b), sub,
                 tag = if (unified) BulletSearch.sourceLabel(b) else if (b.source == "library") null else "mine", showMenu = g.others.isNotEmpty())
         }
         when {
+            factory && all.isEmpty() -> show(items, "No factory ammo yet. It comes with the component library: download it under More › Libraries.")
+            factory -> show(items, "No factory ammo matches.")
             unified && items.isEmpty() && all.isEmpty() -> show(items, getString(R.string.calc_no_bullets_own_bc))
+            unified && items.isEmpty() && factoryMatches(q) > 0 ->
+                show(items, "No bullets match, but ${factoryMatches(q)} factory ammo do. Factory ammo has its own list.", "Choose factory ammo") {
+                    setResult(Activity.RESULT_OK, Intent().putExtra(RESULT_FACTORY, true)); finish()
+                }
             unified && items.isEmpty() -> show(items, getString(R.string.calc_no_match_own_bc))
             filter == 2 && q.isBlank() -> show(items, getString(R.string.calc_my_bullets_empty))
             !BulletLibraryHook.hasLibrary(this) && filter != 2 && q.isBlank() && items.isEmpty() ->
                 show(items, getString(R.string.calc_no_library), getString(R.string.calc_import_library)) { importLib.launch(LibraryImport.MIME) }
             else -> show(items, getString(R.string.calc_no_bullets))
         }
+    }
+
+    private fun factoryMatches(q: String): Int =
+        if (q.isBlank()) 0 else com.longrange.dragcurve.exchange.FactoryAmmo.only(store.libraryBullets()).count { BulletSearch.matches(it, q) }
+
+    private fun boxSpeed(b: Bullet): String? = com.longrange.dragcurve.exchange.FactoryAmmo.boxFps(b)?.let {
+        "box " + Num.trim(Units.toDisplay(Quantity.VELOCITY, it, settings), 0) + " " + Units.label(Quantity.VELOCITY, settings)
     }
 
     private fun chooseSource(id: String) {
@@ -350,7 +387,7 @@ class BulletLibraryActivity : CalcListActivity() {
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        if (!copySource && !unified) menu.add(0, 1, 0, R.string.calc_import_library)
+        if (!copySource && !unified && !factory) menu.add(0, 1, 0, R.string.calc_import_library)
         return true
     }
 
@@ -365,8 +402,14 @@ class BulletLibraryActivity : CalcListActivity() {
         const val EXTRA_COPY_SOURCE = "copySource"
         const val EXTRA_QUERY = "query"
         const val EXTRA_UNIFIED = "unified"
+        /** Lists factory ammo instead of bullets. */
+        const val EXTRA_FACTORY = "factory"
+        /** With [EXTRA_FACTORY]: the firearm's cartridge, so the list opens on the ammo made for it. */
+        const val EXTRA_CARTRIDGE = "cartridge"
         const val RESULT_ID = "bulletId"
         const val RESULT_MANUAL = "manual"
+        /** The bullet picker asks for factory ammo's own list instead. */
+        const val RESULT_FACTORY = "factory"
     }
 }
 
