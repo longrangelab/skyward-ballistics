@@ -65,4 +65,12 @@ class FactoryAmmoSeparateTest {
         assertEquals("Aguila 22 LR HOLLOW POINT", search.nameAfterPick("Aguila 22 LR HIGH VELOCITY", hv, hp))
         assertEquals("My squirrel ammo", search.nameAfterPick("My squirrel ammo", hv, hp))
     }
+
+    @Test fun aFirearmWithNoCartridgeIsMatchedByItsName() {
+        val all = listOf(ammo("a", ".22 LR"), ammo("c", ".17 HMR"))
+        val named = com.longrange.dragcurve.model.Rifle(id = "r", name = "22lr")
+        assertEquals(".22 LR", FactoryAmmo.cartridgeFor(all, FactoryAmmo.firearmCartridge(named)))
+        assertEquals(".17 HMR", FactoryAmmo.cartridgeFor(all, FactoryAmmo.firearmCartridge(named.copy(cartridge = ".17 HMR"))))
+        assertEquals("", FactoryAmmo.firearmCartridge(null))
+    }
 }
