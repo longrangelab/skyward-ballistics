@@ -6,14 +6,16 @@ import kotlin.math.abs
 /**
  * An ammo's speed (and, optionally, zero) at different ammo temperatures.
  *
- * The ammo's main muzzle velocity at its powder temperature is always the first row; [Load.tempSpeeds] adds more.
- * With no extra rows, the speed changes by [Load.velocityPerDegFps] per degree, as before.
- * With extra rows, the speed is read off the table: straight lines between rows, and outside the coldest and
- * hottest rows the trend from coldest to hottest carries on. The per-degree number is then not used.
+ * An ammo's speed follows temperature in one way only (the ammo screens make you pick):
+ * - not at all (no table and a change per degree of 0): the muzzle velocity is used at every temperature;
+ * - a change per degree, [Load.velocityPerDegFps], from the powder temperature;
+ * - a table, [Load.tempSpeeds]: the main muzzle velocity at its powder temperature is the first row, straight lines
+ *   between rows, and colder or hotter than every row the coldest or hottest row's speed is used (it stops there).
+ *   The per-degree number is then not used.
  *
- * Zero shifts are read the same way between rows that have them, but are not carried on past the coldest or
- * hottest one: the nearest one is used. The main zero counts as a row at the temperature it was shot in
- * (the zero weather, or the powder temperature when there is none).
+ * Zero shifts are read the same way between rows that have them, also held at the coldest or hottest one.
+ * The main zero counts as a row at the powder temperature. The zero day's weather is a note only: the solver
+ * takes the zero as true in today's weather at today's speed.
  */
 object TempSpeeds {
     const val MIN_TEMP_F = -60.0
@@ -31,11 +33,9 @@ object TempSpeeds {
             .distinctBy { Math.round(it.tempF * 10) }
             .sortedBy { it.tempF }
 
-    fun zeroTempF(load: Load): Double = load.zeroAtmosphere?.temperatureF ?: load.powderTempF
-
     /** The main zero plus every row with a zero measured at its temperature, coldest first. */
     fun zeroRows(load: Load): List<ZeroRow> {
-        val main = ZeroRow(zeroTempF(load), load.zeroHeightIn, load.zeroOffsetIn)
+        val main = ZeroRow(load.powderTempF, load.zeroHeightIn, load.zeroOffsetIn)
         val extra = load.tempSpeeds.filter { it.zeroHeightIn != null || it.zeroOffsetIn != null }
             .map { ZeroRow(it.tempF, it.zeroHeightIn ?: load.zeroHeightIn, it.zeroOffsetIn ?: load.zeroOffsetIn) }
         return (listOf(main) + extra).distinctBy { Math.round(it.tempF * 10) }.sortedBy { it.tempF }
@@ -44,7 +44,7 @@ object TempSpeeds {
     fun muzzleVelocity(load: Load, tempF: Double): Double {
         val r = rows(load)
         if (!hasTable(load) || r.size < 2) return load.muzzleVelocityFps + load.velocityPerDegFps * (tempF - load.powderTempF)
-        return along(r.map { it.tempF }, r.map { it.mvFps }, tempF, extend = true)
+        return along(r.map { it.tempF }, r.map { it.mvFps }, tempF)
     }
 
     /** The table's overall speed change per degree (coldest to hottest row), or null without a table. */
@@ -59,8 +59,8 @@ object TempSpeeds {
         val z = zeroRows(load)
         if (z.size < 2) return load
         val t = z.map { it.tempF }
-        return load.copy(zeroHeightIn = along(t, z.map { it.heightIn }, tempF, extend = false),
-            zeroOffsetIn = along(t, z.map { it.offsetIn }, tempF, extend = false))
+        return load.copy(zeroHeightIn = along(t, z.map { it.heightIn }, tempF),
+            zeroOffsetIn = along(t, z.map { it.offsetIn }, tempF))
     }
 
     /** Moves every speed in the table, the main one included, by [deltaFps]; keeps the shape of the table. */
@@ -88,15 +88,12 @@ object TempSpeeds {
         return null
     }
 
-    private fun along(xs: List<Double>, ys: List<Double>, x: Double, extend: Boolean): Double {
+    /** Straight lines between rows; past the coldest or hottest row, that row's value. */
+    private fun along(xs: List<Double>, ys: List<Double>, x: Double): Double {
         val n = xs.size
         if (n == 1) return ys[0]
-        if (x <= xs[0] || x >= xs[n - 1]) {
-            val end = if (x <= xs[0]) 0 else n - 1
-            if (!extend) return ys[end]
-            val slope = (ys[n - 1] - ys[0]) / (xs[n - 1] - xs[0])
-            return ys[end] + slope * (x - xs[end])
-        }
+        if (x <= xs[0]) return ys[0]
+        if (x >= xs[n - 1]) return ys[n - 1]
         val i = (0 until n - 1).first { x < xs[it + 1] }
         return ys[i] + (ys[i + 1] - ys[i]) * (x - xs[i]) / (xs[i + 1] - xs[i])
     }
