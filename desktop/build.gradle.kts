@@ -11,7 +11,7 @@ plugins {
     id("org.jetbrains.compose")
 }
 
-val appVersion = "1.10.0"
+val appVersion = "1.10.1"
 val appName = "Skyward Ballistics"
 
 val sharedSources = listOf(
