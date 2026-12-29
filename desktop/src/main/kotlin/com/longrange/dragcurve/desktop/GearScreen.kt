@@ -60,6 +60,7 @@ import com.longrange.dragcurve.ui.calc.LoadFlags
 import com.longrange.dragcurve.ui.calc.Num
 import com.longrange.dragcurve.ui.calc.Quantity
 import com.longrange.dragcurve.ui.calc.RifleText
+import com.longrange.dragcurve.ui.calc.TempMode
 import java.util.concurrent.atomic.AtomicLong
 
 @Composable
@@ -356,7 +357,7 @@ fun TempRowsEditor(rows: List<TempEdit>, onChange: (List<TempEdit>) -> Unit, fmt
             enabled = rows.size < com.longrange.dragcurve.engine.TempSpeeds.MAX_ROWS) {
             Icon(Icons.Filled.Add, null); Text(if (rows.isEmpty()) " Add a speed at another temperature" else " Add another temperature")
         }
-        if (rows.isNotEmpty()) Note("The zero numbers are optional: where the bullets hit at the zero distance when shooting at that temperature. Leave them blank to use the main zero.")
+        if (rows.isNotEmpty()) Note(TempMode.ZERO_ROWS_NOTE)
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     }
 }
@@ -374,6 +375,7 @@ private fun AmmoEditor(st: AppState, initial: Load, rifles: List<Rifle>, onSaved
     var rowsError by remember { mutableStateOf<String?>(null) }
     var temps by remember { mutableStateOf(tempEditRows(initial.tempSpeeds)) }
     var tempsError by remember { mutableStateOf<String?>(null) }
+    var tempMode by remember { mutableStateOf(TempMode.of(initial)) }
     var picking by remember { mutableStateOf(false) }
     var pickingAmmo by remember { mutableStateOf(false) }
     val hasFactoryAmmo = remember(st.rev) { store.libraryBullets().any { com.longrange.dragcurve.exchange.FactoryAmmo.isFactoryAmmo(it) } }
@@ -439,17 +441,20 @@ private fun AmmoEditor(st: AppState, initial: Load, rifles: List<Rifle>, onSaved
             }
         }
         Section("Ammo temperature (optional)") {
-            Note(if (temps.isEmpty()) "If your muzzle velocity changes with temperature, enter the temperature it was measured at, then either how much it changes per degree or the speeds you measured at other temperatures. Leave the change at 0 to ignore temperature."
-                else "Skyward goes in a straight line from one temperature to the next, so add more temperatures wherever you want more detail. " +
-                    "Colder or hotter than all your rows, it carries on the trend from your coldest to your hottest. The change per degree isn't used.")
-            FieldRow {
+            Text(TempMode.LABEL, style = MaterialTheme.typography.labelLarge)
+            Choice(TempMode.entries, tempMode, { it.label }, { m ->
+                tempMode = m; tempsError = null
+                if (m == TempMode.TABLE && temps.isEmpty()) temps = listOf(TempEdit(rowKeys.incrementAndGet(), null, null, null, null))
+            })
+            Note(TempMode.PICK_ONE + " " + tempMode.note)
+            if (tempMode != TempMode.NONE) FieldRow {
                 NumberField("Velocity measured at", l.powderTempF, { v -> bad.num("pt", v, { it > -60 && it < 160 }, "Enter a temperature") { l = l.copy(powderTempF = it) } },
                     Modifier.weight(1f), fmt, Quantity.TEMPERATURE, error = bad.err("pt"), help = "The ammo's temperature when the muzzle velocity above was measured")
-                if (temps.isEmpty()) NumberField("Change per degree", l.velocityPerDegFps, { v -> bad.num("vpd", v, { it > -20 && it < 20 }, "Enter a number (0 = off)") { l = l.copy(velocityPerDegFps = it) } },
+                if (tempMode == TempMode.PER_DEGREE) NumberField("Change per degree", l.velocityPerDegFps, { v -> bad.num("vpd", v, { it > -20 && it < 20 }, "Enter a number") { l = l.copy(velocityPerDegFps = it) } },
                     Modifier.weight(1f), fmt, Quantity.VEL_PER_DEG, error = bad.err("vpd"))
                 else Box(Modifier.weight(1f))
             }
-            TempRowsEditor(temps, { temps = it; tempsError = null }, fmt, tempsError)
+            if (tempMode == TempMode.TABLE) TempRowsEditor(temps, { temps = it; tempsError = null }, fmt, tempsError)
         }
         Section("Notes") { TextBox("Notes", l.notes, { l = l.copy(notes = it) }, Modifier.fillMaxWidth(), singleLine = false) }
         EditorButtons(isNew, onSave = {
@@ -464,11 +469,12 @@ private fun AmmoEditor(st: AppState, initial: Load, rifles: List<Rifle>, onSaved
                 if (pts == null) { rowsError = err; return@EditorButtons }
                 custom = pts
             }
-            val (tempRows, tempErr) = checkTempRows(temps)
+            val (tempRows, tempErr) = if (tempMode == TempMode.TABLE) checkTempRows(temps) else emptyList<com.longrange.dragcurve.model.TempSpeed>() to null
             if (tempRows == null) { tempsError = tempErr; return@EditorButtons }
+            if (tempMode == TempMode.TABLE && tempRows.isEmpty()) { tempsError = TempMode.NEEDS_ROWS; return@EditorButtons }
             com.longrange.dragcurve.engine.TempSpeeds.problem(l.copy(tempSpeeds = tempRows))?.let { tempsError = it; return@EditorButtons }
-            val toSave = BcSelection.apply(AmmoCopy.confirmed(l).copy(name = l.name.trim(), bulletId = b.id, id = l.id.ifEmpty { newId() }, zeroConfirmed = true,
-                tempSpeeds = tempRows), b, s, customModel, custom)
+            val toSave = BcSelection.apply(TempMode.keepOnly(AmmoCopy.confirmed(l).copy(name = l.name.trim(), bulletId = b.id, id = l.id.ifEmpty { newId() }, zeroConfirmed = true,
+                tempSpeeds = tempRows), tempMode), b, s, customModel, custom)
             store.saveLoad(toSave)
             if (initial.bulletId != toSave.bulletId) store.dropReplacedLibraryBullet(initial.bulletId)
             st.changed()

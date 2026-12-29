@@ -33,12 +33,13 @@ class EngineFixesTest {
         assertEquals(row.windageMil, row.windage2Mil!!, 1e-9)
     }
 
-    @Test fun zeroUsesTheZeroDayWeather() {
+    @Test fun theZeroDayWeatherIsANoteAndTodaysWeatherPicksTheBc() {
         val coldZero = load.copy(bcSeason = "auto", zeroAtmosphere = Atmosphere(temperatureF = 20.0))
         val mild = Engine.solve(rifle, coldZero, bullet, ShotInputs(atmosphere = Atmosphere(temperatureF = 59.0)))
+        val mildNoNote = Engine.solve(rifle, coldZero.copy(zeroAtmosphere = null), bullet, ShotInputs(atmosphere = Atmosphere(temperatureF = 59.0)))
         val hot = Engine.solve(rifle, coldZero, bullet, ShotInputs(atmosphere = Atmosphere(temperatureF = 95.0)))
-        assertEquals(mild.zeroAngleMil, hot.zeroAngleMil, 1e-9)
-        // and today's weather still picks today's BC for the shot itself
+        assertEquals(mildNoNote.zeroAngleMil, mild.zeroAngleMil, 1e-12)
+        // today's weather picks today's BC for the shot
         assertNotEquals(mild.rows.last().comeUpMil, hot.rows.last().comeUpMil, 1e-6)
     }
 

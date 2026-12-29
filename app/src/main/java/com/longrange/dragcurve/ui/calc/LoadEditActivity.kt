@@ -28,6 +28,7 @@ class LoadEditActivity : CalcActivity() {
     private var editModel = DragModel.G7
     private var rows: MutableList<RowDraft> = mutableListOf()
     private var temps: MutableList<TempDraft> = mutableListOf()
+    private var tempMode = TempMode.NONE
     private var isNew = true
     private var bulletIsNew = false
     private var recipeOpen = false
@@ -67,6 +68,7 @@ class LoadEditActivity : CalcActivity() {
             editModel = DragModel.valueOf(savedInstanceState.getString("model")!!)
             rows = BcRows.decode(savedInstanceState.getString("rows")) ?: mutableListOf()
             temps = TempRows.decode(savedInstanceState.getString("temps")) ?: mutableListOf()
+            tempMode = TempMode.valueOf(savedInstanceState.getString("tempMode") ?: TempMode.of(load).name)
             bulletIsNew = savedInstanceState.getBoolean("bulletIsNew")
             recipeOpen = savedInstanceState.getBoolean("recipeOpen")
             initial = savedInstanceState.getString("initial")!!
@@ -96,6 +98,7 @@ class LoadEditActivity : CalcActivity() {
                 }
             }
             temps = TempRows.drafts(load.tempSpeeds)
+            tempMode = TempMode.of(load)
             initial = snapshot()
             recipeOpen = load.recipe != null
         }
@@ -107,7 +110,7 @@ class LoadEditActivity : CalcActivity() {
 
     private fun newBullet(id: String) = Bullet(id = id, name = "", diameterIn = 0.308, weightGr = 175.0, dragModel = DragModel.G7)
 
-    private fun snapshot() = DraftCodec.load(load) + DraftCodec.bullet(bullet) + src.name + editModel.name + BcRows.encode(rows) + "|" + TempRows.encode(temps)
+    private fun snapshot() = DraftCodec.load(load) + DraftCodec.bullet(bullet) + src.name + editModel.name + BcRows.encode(rows) + "|" + TempRows.encode(temps) + "|" + tempMode.name
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
@@ -117,6 +120,7 @@ class LoadEditActivity : CalcActivity() {
         outState.putString("model", editModel.name)
         outState.putString("rows", BcRows.encode(rows))
         outState.putString("temps", TempRows.encode(temps))
+        outState.putString("tempMode", tempMode.name)
         outState.putBoolean("bulletIsNew", bulletIsNew)
         outState.putBoolean("recipeOpen", recipeOpen)
         outState.putString("initial", initial)
@@ -295,18 +299,18 @@ class LoadEditActivity : CalcActivity() {
 
         form.header("Ammo temperature (optional)")
         form.group {
-            number("Powder Temperature", Quantity.TEMPERATURE, l.powderTempF, { v -> if (v != null) load = load.copy(powderTempF = v) }, signed = true,
+            choice(TempMode.LABEL, TempMode.entries.map { it.label }, tempMode.ordinal, sub = TempMode.PICK_ONE) { i ->
+                tempMode = TempMode.entries[i]
+                if (tempMode == TempMode.TABLE && temps.isEmpty()) temps.add(TempDraft())
+                render()
+            }
+            if (tempMode != TempMode.NONE) number("Powder Temperature", Quantity.TEMPERATURE, l.powderTempF, { v -> if (v != null) load = load.copy(powderTempF = v) }, signed = true,
                 sub = "The ammo's temperature when the muzzle velocity above was measured")
-            if (temps.isEmpty()) number("Speed change per degree", Quantity.VEL_PER_DEG, l.velocityPerDegFps.takeIf { it != 0.0 },
+            if (tempMode == TempMode.PER_DEGREE) number("Speed change per degree", Quantity.VEL_PER_DEG, l.velocityPerDegFps.takeIf { it != 0.0 },
                 { v -> load = load.copy(velocityPerDegFps = v ?: 0.0) }, signed = true, hint = "0")
         }
-        tempRowsSection()
-        form.note(if (temps.isEmpty())
-            "Optional. Either enter the change in speed (+/−) per degree, or add the speeds you measured at other temperatures."
-        else "Skyward goes in a straight line from one temperature to the next, so add more temperatures wherever you want more detail. " +
-            "Colder or hotter than all your rows, it carries on the trend from your coldest to your hottest. The speed change per degree isn't used.\n\n" +
-            "Zero Height and Offset are optional: where the bullets hit at the zero distance when shooting at that temperature. " +
-            "Leave them blank to use the main zero below.")
+        if (tempMode == TempMode.TABLE) tempRowsSection()
+        form.note(if (tempMode == TempMode.TABLE) tempMode.note + "\n\n" + TempMode.ZERO_ROWS_NOTE else tempMode.note)
 
         form.header("Zero (sight-in)")
         LoadFlags.zeroNote(l)?.let { form.note(it) }
@@ -314,7 +318,7 @@ class LoadEditActivity : CalcActivity() {
             number("Zero Range", Quantity.DISTANCE, l.zeroRangeYd, { v -> if (v != null && v > 0) load = load.copy(zeroRangeYd = v) }, sub = "The distance the firearm is sighted in at")
             number("Zero Height", Quantity.LENGTH, l.zeroHeightIn, { v -> load = load.copy(zeroHeightIn = v ?: 0.0) }, signed = true, sub = "+ impact above aim")
             number("Zero Offset", Quantity.LENGTH, l.zeroOffsetIn, { v -> load = load.copy(zeroOffsetIn = v ?: 0.0) }, signed = true, sub = "+ impact right of aim")
-            switch("Zero was shot in different weather", l.zeroAtmosphere != null, sub = "Turn on to enter the weather on the day you zeroed") { on ->
+            switch(ZeroWeatherText.SWITCH, l.zeroAtmosphere != null, sub = ZeroWeatherText.SUB) { on ->
                 load = load.copy(zeroAtmosphere = if (on) (load.zeroAtmosphere ?: store.lastShot().atmosphere) else null)
                 render()
             }
@@ -516,9 +520,10 @@ class LoadEditActivity : CalcActivity() {
         if (b.diameterIn < 0.1 || b.diameterIn > 1.0) return alert("Bullet diameter", "Enter the bullet diameter in inches (e.g. 0.264).")
         if (b.weightGr <= 0) return alert("Bullet weight", "Enter the bullet weight in grains.")
         if (l.zeroRangeYd <= 0) return alert("Zero range", "Enter the zero range.")
-        val (tempRows, tempErr) = TempRows.finish(temps)
+        val (tempRows, tempErr) = if (tempMode == TempMode.TABLE) TempRows.finish(temps) else emptyList<com.longrange.dragcurve.model.TempSpeed>() to null
         if (tempRows == null) return alert("Ammo temperature", tempErr ?: "Check the temperature rows.")
-        l = l.copy(tempSpeeds = tempRows)
+        if (tempMode == TempMode.TABLE && tempRows.isEmpty()) return alert("Ammo temperature", TempMode.NEEDS_ROWS)
+        l = TempMode.keepOnly(l.copy(tempSpeeds = tempRows), tempMode)
         com.longrange.dragcurve.engine.TempSpeeds.problem(l)?.let { return alert("Ammo temperature", it) }
 
         var finalRows: List<com.longrange.dragcurve.model.BcPoint> = emptyList()
