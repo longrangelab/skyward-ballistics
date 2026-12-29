@@ -460,6 +460,53 @@ object TempRows {
     }
 }
 
+/**
+ * How an ammo's speed follows temperature. Only one at a time: the ammo screens make you pick, and saving keeps only
+ * the numbers of the one picked.
+ */
+enum class TempMode(val label: String) {
+    NONE("Doesn't change"),
+    PER_DEGREE("Change per degree"),
+    TABLE("Table of speeds");
+
+    /** What the pick does, in words, under the choice. */
+    val note: String get() = when (this) {
+        NONE -> "The muzzle velocity is used at every temperature."
+        PER_DEGREE -> "The speed changes by this much (+/−) for each degree the ammo is warmer than the powder temperature, " +
+            "and the other way when it's colder."
+        TABLE -> "Your muzzle velocity counts as the speed at the temperature it was measured at (the powder temperature). Skyward goes in a straight line from one " +
+            "temperature to the next, so add more temperatures wherever you want more detail. Colder or hotter than all your " +
+            "temperatures, the speed stops at your coldest or hottest one."
+    }
+
+    companion object {
+        const val LABEL = "Speed with temperature"
+        const val PICK_ONE = "Pick one: a change per degree or a table of speeds, not both."
+        const val ZERO_ROWS_NOTE = "Zero Height and Offset are optional: where the bullets hit at the zero distance when shooting " +
+            "at that temperature. Leave them blank to use the main zero, which counts as the zero at the powder temperature."
+        const val NEEDS_ROWS = "Add at least one speed at another temperature, or pick \"Doesn't change\"."
+
+        fun of(l: Load): TempMode = when {
+            com.longrange.dragcurve.engine.TempSpeeds.hasTable(l) -> TABLE
+            l.velocityPerDegFps != 0.0 -> PER_DEGREE
+            else -> NONE
+        }
+
+        /** The ammo with only [mode]'s numbers: the other way is cleared. */
+        fun keepOnly(l: Load, mode: TempMode): Load = when (mode) {
+            NONE -> l.copy(velocityPerDegFps = 0.0, tempSpeeds = emptyList())
+            PER_DEGREE -> l.copy(tempSpeeds = emptyList())
+            TABLE -> l.copy(velocityPerDegFps = 0.0)
+        }
+    }
+}
+
+/** The zero day's weather on the ammo screens: kept for your records, not used by the solver. */
+object ZeroWeatherText {
+    const val SWITCH = "Note the weather you zeroed in"
+    const val SUB = "For your records only. Skyward takes your zero as true in today's weather."
+}
+
 /** The muzzle velocity in use for the shot, in words, for the main page's weather card. */
 object AmmoTempText {
     fun dependsOnTemperature(l: Load) = l.velocityPerDegFps != 0.0 || com.longrange.dragcurve.engine.TempSpeeds.hasTable(l)

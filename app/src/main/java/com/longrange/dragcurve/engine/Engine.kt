@@ -268,13 +268,14 @@ object Engine {
         mvShiftFps: Double = 0.0,
         bcFactor: Double = 1.0,
     ): Solution {
-        val zeroAtmo = load.zeroAtmosphere ?: shot.atmosphere
+        // The zero is taken as true in today's weather at today's speed: the zero day's weather is a note only.
+        val zeroAtmo = shot.atmosphere
         val zeroDrag = Drag.of(bullet, load, zeroAtmo.temperatureF)
         val drag = Drag.of(bullet, load.copy(dragScaleFactor = load.dragScaleFactor / bcFactor), shot.atmosphere.temperatureF)
-        val mv = muzzleVelocity(load, shot.ammoTemperatureF) + mvShiftFps
-        val mvZero = muzzleVelocity(load, zeroAtmo.temperatureF)
+        val mvZero = muzzleVelocity(load, shot.ammoTemperatureF)
+        val mv = mvZero + mvShiftFps
         if (mv < MIN_MV_FPS || mvZero < MIN_MV_FPS) {
-            val (v, tF) = if (mv < MIN_MV_FPS) mv to shot.ammoTemperatureF else mvZero to zeroAtmo.temperatureF
+            val (v, tF) = (if (mv < MIN_MV_FPS) mv else mvZero) to shot.ammoTemperatureF
             throw IllegalArgumentException("Ammo '${load.name}' works out to a muzzle velocity of ${Math.round(v)} fps at " +
                 "${Math.round(tF)} °F. " + if (TempSpeeds.hasTable(load)) "Check its temperature table." else "Check its speed change per degree and powder temperature.")
         }

@@ -13,6 +13,7 @@ import com.longrange.dragcurve.model.TempSpeed
 import com.longrange.dragcurve.store.JsonCodec
 import com.longrange.dragcurve.ui.calc.CalcGuard
 import com.longrange.dragcurve.ui.calc.SpeedBand
+import com.longrange.dragcurve.ui.calc.TempMode
 import com.longrange.dragcurve.ui.calc.TempDraft
 import com.longrange.dragcurve.ui.calc.TempRows
 import org.junit.Assert.assertEquals
@@ -54,11 +55,55 @@ class TempTableTest {
         assertEquals(2750.0, mv(more, 25.0), 1e-9)
     }
 
-    @Test fun pastTheEndsTheTrendCarriesOnAndThePerDegreeNumberIsIgnored() {
-        // coldest to hottest: 200 fps over 100 °F = 2 fps per degree (the 5 fps per degree on the ammo isn't used)
-        assertEquals(2940.0, mv(load, 120.0), 1e-9)
-        assertEquals(2680.0, mv(load, -10.0), 1e-9)
+    @Test fun pastTheEndsTheSpeedStopsAndThePerDegreeNumberIsIgnored() {
+        // colder or hotter than every row, the coldest or hottest row's speed (the 5 fps per degree on the ammo isn't used)
+        assertEquals(2900.0, mv(load, 120.0), 1e-9)
+        assertEquals(2900.0, mv(load, 160.0), 1e-9)
+        assertEquals(2700.0, mv(load, -10.0), 1e-9)
         assertEquals(2.0, TempSpeeds.perDegree(load)!!, 1e-9)
+    }
+
+    @Test fun withoutATableOrAChangePerDegreeTheSpeedNeverChanges() {
+        val fixed = load.copy(tempSpeeds = emptyList(), velocityPerDegFps = 0.0)
+        listOf(-40.0, 0.0, 50.0, 100.0, 150.0).forEach { assertEquals(2800.0, mv(fixed, it), 1e-9) }
+    }
+
+    @Test fun theZeroWeatherIsANoteOnly() {
+        val shot = ShotInputs(distanceYd = 800.0, atmosphere = Atmosphere(temperatureF = 90.0, altitudeFt = 5000.0))
+        val noted = load.copy(bcSeason = "auto", zeroAtmosphere = Atmosphere(temperatureF = 10.0, altitudeFt = 0.0, humidityPct = 90.0))
+        val a = Engine.solve(rifle, load.copy(bcSeason = "auto"), bullet, shot)
+        val b = Engine.solve(rifle, noted, bullet, shot)
+        assertEquals(a.zeroAngleMil, b.zeroAngleMil, 1e-12)
+        assertEquals(a.rows.last().comeUpMil, b.rows.last().comeUpMil, 1e-12)
+    }
+
+    @Test fun theZeroHoldsAtTheZeroDistanceWhateverTheTemperature() {
+        // today's speed is used for the zero too, so a speed change never moves the impact at the zero distance
+        listOf(-20.0, 0.0, 30.0, 75.0, 120.0).forEach { t ->
+            val s = ShotInputs(distanceYd = 100.0, atmosphere = Atmosphere(temperatureF = t), spinDrift = false, aeroJump = false)
+            assertEquals(0.0, Engine.solve(rifle, load, bullet, s).rows.first { it.rangeYd == 100.0 }.pathIn, 1e-3)
+            assertEquals(0.0, Engine.solve(rifle, load, bullet, s.copy(ammoTempF = t + 40)).rows.first { it.rangeYd == 100.0 }.pathIn, 1e-3)
+        }
+        // a zero measured at a temperature is where it hits there, counted once
+        val withZero = load.copy(zeroAtmosphere = Atmosphere(temperatureF = 20.0),
+            tempSpeeds = listOf(TempSpeed(0.0, 2700.0, zeroHeightIn = -1.0), TempSpeed(100.0, 2900.0)))
+        val cold = ShotInputs(distanceYd = 100.0, atmosphere = Atmosphere(temperatureF = 0.0), spinDrift = false, aeroJump = false)
+        assertEquals(-1.0, Engine.solve(rifle, withZero, bullet, cold).rows.first { it.rangeYd == 100.0 }.pathIn, 1e-3)
+        // the main zero counts as the zero at the powder temperature (50 °F), not the noted zero weather
+        assertEquals(-0.5, TempSpeeds.zeroFor(withZero, 25.0).zeroHeightIn, 1e-9)
+    }
+
+    @Test fun anAmmoUsesAChangePerDegreeOrATableNotBoth() {
+        assertEquals(TempMode.TABLE, TempMode.of(load))
+        assertEquals(TempMode.PER_DEGREE, TempMode.of(load.copy(tempSpeeds = emptyList())))
+        assertEquals(TempMode.NONE, TempMode.of(load.copy(tempSpeeds = emptyList(), velocityPerDegFps = 0.0)))
+        val table = TempMode.keepOnly(load, TempMode.TABLE)
+        assertEquals(0.0, table.velocityPerDegFps, 0.0); assertEquals(load.tempSpeeds, table.tempSpeeds)
+        val perDeg = TempMode.keepOnly(load, TempMode.PER_DEGREE)
+        assertEquals(5.0, perDeg.velocityPerDegFps, 0.0); assertTrue(perDeg.tempSpeeds.isEmpty())
+        val none = TempMode.keepOnly(load, TempMode.NONE)
+        assertEquals(0.0, none.velocityPerDegFps, 0.0); assertTrue(none.tempSpeeds.isEmpty())
+        assertEquals(TempMode.NONE, TempMode.of(none))
     }
 
     @Test fun theEngineUsesTheTableSpeed() {
