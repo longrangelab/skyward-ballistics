@@ -26,7 +26,9 @@ import com.longrange.dragcurve.ui.calc.Num
 import com.longrange.dragcurve.ui.calc.Quantity
 import com.longrange.dragcurve.ui.calc.RecipeText
 import com.longrange.dragcurve.ui.calc.TempDraft
+import com.longrange.dragcurve.ui.calc.TempMode
 import com.longrange.dragcurve.ui.calc.TempRows
+import com.longrange.dragcurve.ui.calc.ZeroWeatherText
 import com.longrange.dragcurve.engine.TempSpeeds
 import com.longrange.dragcurve.web.OutlineButton
 import com.longrange.dragcurve.web.AppState
@@ -62,9 +64,10 @@ private class LoadDraft(val isNew: Boolean, load: Load, bullet: Bullet, src: Dra
     var recipeOpen by mutableStateOf(load.recipe != null)
     private var nextKey = 0
     val temps = mutableStateListOf<TempItem>().apply { addAll(TempRows.drafts(load.tempSpeeds).map { TempItem(nextKey++, it) }) }
+    var tempMode by mutableStateOf(TempMode.of(load))
     var initial: Any = snapshot()
 
-    fun snapshot(): Any = listOf(load, bullet, src, editModel, BcRows.values(rows), temps.map { it.d })
+    fun snapshot(): Any = listOf(load, bullet, src, editModel, BcRows.values(rows), temps.map { it.d }, tempMode)
 
     fun addTemp() { temps.add(TempItem(nextKey++, TempDraft())) }
     fun setTemp(item: TempItem, f: TempDraft.() -> TempDraft) {
@@ -187,9 +190,10 @@ fun LoadEditScreen(route: Route) {
             finalRows = r
         }
         if (st.src == DragSource.CURVE && bul.dragCurve.size < 2) return AppState.alert("Drag", "This bullet has no measured drag curve.")
-        val (tempRows, tempErr) = TempRows.finish(st.temps.map { it.d })
+        val (tempRows, tempErr) = if (st.tempMode == TempMode.TABLE) TempRows.finish(st.temps.map { it.d }) else emptyList<com.longrange.dragcurve.model.TempSpeed>() to null
         if (tempRows == null) return AppState.alert("Ammo temperature", tempErr ?: "Check the temperature rows.")
-        out = out.copy(tempSpeeds = tempRows)
+        if (st.tempMode == TempMode.TABLE && tempRows.isEmpty()) return AppState.alert("Ammo temperature", TempMode.NEEDS_ROWS)
+        out = TempMode.keepOnly(out.copy(tempSpeeds = tempRows), st.tempMode)
         TempSpeeds.problem(out)?.let { return AppState.alert("Ammo temperature", it) }
 
         if (!st.isLibrary) {
@@ -358,18 +362,17 @@ fun LoadEditScreen(route: Route) {
 
         Header("Ammo temperature (optional)")
         Group {
-            NumberRow("Powder Temperature", Quantity.TEMPERATURE, l.powderTempF, { v -> if (v != null) st.load = st.load.copy(powderTempF = v) },
-                first = true, signed = true, sub = "The ammo's temperature when the muzzle velocity above was measured")
-            if (st.temps.isEmpty()) NumberRow("Speed change per degree", Quantity.VEL_PER_DEG, l.velocityPerDegFps.takeIf { it != 0.0 },
+            ChoiceRow(TempMode.LABEL, TempMode.entries.map { it.label }, st.tempMode.ordinal, { i ->
+                st.tempMode = TempMode.entries[i]
+                if (st.tempMode == TempMode.TABLE && st.temps.isEmpty()) st.addTemp()
+            }, first = true, sub = TempMode.PICK_ONE)
+            if (st.tempMode != TempMode.NONE) NumberRow("Powder Temperature", Quantity.TEMPERATURE, l.powderTempF, { v -> if (v != null) st.load = st.load.copy(powderTempF = v) },
+                signed = true, sub = "The ammo's temperature when the muzzle velocity above was measured")
+            if (st.tempMode == TempMode.PER_DEGREE) NumberRow("Speed change per degree", Quantity.VEL_PER_DEG, l.velocityPerDegFps.takeIf { it != 0.0 },
                 { v -> st.load = st.load.copy(velocityPerDegFps = v ?: 0.0) }, signed = true, hint = "0")
         }
-        TempRowsSection(st)
-        Note(if (st.temps.isEmpty())
-            "Optional. Either enter the change in speed (+/−) per degree, or add the speeds you measured at other temperatures."
-        else "Skyward goes in a straight line from one temperature to the next, so add more temperatures wherever you want more detail. " +
-            "Colder or hotter than all your rows, it carries on the trend from your coldest to your hottest. The speed change per degree isn't used.\n\n" +
-            "Zero Height and Offset are optional: where the bullets hit at the zero distance when shooting at that temperature. " +
-            "Leave them blank to use the main zero below.")
+        if (st.tempMode == TempMode.TABLE) TempRowsSection(st)
+        Note(if (st.tempMode == TempMode.TABLE) st.tempMode.note + "\n\n" + TempMode.ZERO_ROWS_NOTE else st.tempMode.note)
 
         Header("Zero (sight-in)")
         LoadFlags.zeroNote(l)?.let { Note(it) }
@@ -378,9 +381,9 @@ fun LoadEditScreen(route: Route) {
                 first = true, sub = "The distance the firearm is sighted in at")
             NumberRow("Zero Height", Quantity.LENGTH, l.zeroHeightIn, { v -> st.load = st.load.copy(zeroHeightIn = v ?: 0.0) }, signed = true, sub = "+ impact above aim")
             NumberRow("Zero Offset", Quantity.LENGTH, l.zeroOffsetIn, { v -> st.load = st.load.copy(zeroOffsetIn = v ?: 0.0) }, signed = true, sub = "+ impact right of aim")
-            SwitchRow("Zero was shot in different weather", l.zeroAtmosphere != null, { on ->
+            SwitchRow(ZeroWeatherText.SWITCH, l.zeroAtmosphere != null, { on ->
                 st.load = st.load.copy(zeroAtmosphere = if (on) (st.load.zeroAtmosphere ?: store.lastShot().atmosphere) else null)
-            }, sub = "Turn on to enter the weather on the day you zeroed")
+            }, sub = ZeroWeatherText.SUB)
             val za = l.zeroAtmosphere
             if (za != null) {
                 NumberRow("Altitude", Quantity.ALTITUDE, za.altitudeFt, { v -> if (v != null && v > -2000 && v < 30000) st.zeroAtmo { copy(altitudeFt = v) } }, signed = true)
