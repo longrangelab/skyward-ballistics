@@ -78,8 +78,8 @@ object TnfCompare {
         private val cache = HashMap<Triple<Bullet, Load, Double>, Double>()
 
         fun driftMil(bullet: Bullet, load: Load, mvFps: Double): Double {
-            val l = load.copy(muzzleVelocityFps = mvFps, velocityPerDegFps = 0.0, zeroRangeYd = 100.0, zeroHeightIn = 0.0,
-                zeroOffsetIn = 0.0, zeroAtmosphere = null, bcSeason = load.bcSeason?.let { if (it == "auto") "mild" else it })
+            val l = load.copy(muzzleVelocityFps = mvFps, velocityPerDegFps = 0.0, tempSpeeds = emptyList(), zeroRangeYd = 100.0,
+                zeroHeightIn = 0.0, zeroOffsetIn = 0.0, zeroAtmosphere = null, bcSeason = load.bcSeason?.let { if (it == "auto") "mild" else it })
             val key = Triple(bullet, l.copy(updatedAt = 0), mvFps)
             return cache.getOrPut(key) {
                 val row = Engine.solve(rifle, l, bullet, shot, maxRangeYd = DRIFT_RANGE_YD, stepYd = DRIFT_RANGE_YD).at(DRIFT_RANGE_YD)

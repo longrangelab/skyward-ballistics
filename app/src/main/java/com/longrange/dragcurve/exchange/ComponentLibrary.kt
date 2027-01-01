@@ -38,6 +38,15 @@ object ComponentLibrary {
         return true
     }
 
+    /** Removes both the component library and factory ammo together, or neither if any ammo still uses either one. */
+    fun removeAll(store: ProfileStore): Boolean {
+        val ids = store.libraryBullets().filter { managed(it) }.map { it.id }.toSet()
+        if (store.loads(null).any { it.bulletId in ids }) return false
+        remove(store)
+        FactoryAmmo.remove(store)
+        return true
+    }
+
     fun due(lastCheckAt: Long, now: Long): Boolean = lastCheckAt <= 0 || now - lastCheckAt >= CHECK_EVERY_MS || now < lastCheckAt
 
     fun hash(text: String): String =

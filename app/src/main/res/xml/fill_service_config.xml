@@ -7,4 +7,4 @@
     android:description="@string/service_description"
     android:notificationTimeout="100"
     android:packageNames="net.kndy.shooterfull,com.geoballistics.ballisticsarc"
-    android:settingsActivity="com.longrange.dragcurve.ui.MainActivity" />
+    android:settingsActivity="com.longrange.dragcurve.ui.calc.CalculatorActivity" />

@@ -54,13 +54,19 @@ object TempSpeeds {
         return (r.last().mvFps - r.first().mvFps) / (r.last().tempF - r.first().tempF)
     }
 
-    /** The ammo with the zero numbers that apply when shooting at [tempF]. */
+    /** The ammo with the zero numbers that apply when shooting at [tempF]. Height and offset interpolate independently across rows that supply each. */
     fun zeroFor(load: Load, tempF: Double): Load {
-        val z = zeroRows(load)
-        if (z.size < 2) return load
-        val t = z.map { it.tempF }
-        return load.copy(zeroHeightIn = along(t, z.map { it.heightIn }, tempF),
-            zeroOffsetIn = along(t, z.map { it.offsetIn }, tempF))
+        val hRows = (listOf(load.powderTempF to load.zeroHeightIn) +
+            load.tempSpeeds.mapNotNull { r -> r.zeroHeightIn?.let { r.tempF to it } })
+            .distinctBy { Math.round(it.first * 10) }.sortedBy { it.first }
+        val oRows = (listOf(load.powderTempF to load.zeroOffsetIn) +
+            load.tempSpeeds.mapNotNull { r -> r.zeroOffsetIn?.let { r.tempF to it } })
+            .distinctBy { Math.round(it.first * 10) }.sortedBy { it.first }
+        if (hRows.size < 2 && oRows.size < 2) return load
+        return load.copy(
+            zeroHeightIn = along(hRows.map { it.first }, hRows.map { it.second }, tempF),
+            zeroOffsetIn = along(oRows.map { it.first }, oRows.map { it.second }, tempF),
+        )
     }
 
     /** Moves every speed in the table, the main one included, by [deltaFps]; keeps the shape of the table. */

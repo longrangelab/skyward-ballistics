@@ -444,6 +444,8 @@ private fun AmmoEditor(st: AppState, initial: Load, rifles: List<Rifle>, onSaved
             Text(TempMode.LABEL, style = MaterialTheme.typography.labelLarge)
             Choice(TempMode.entries, tempMode, { it.label }, { m ->
                 tempMode = m; tempsError = null
+                if (m != TempMode.PER_DEGREE) bad.map.remove("vpd")
+                if (m == TempMode.NONE) bad.map.remove("pt")
                 if (m == TempMode.TABLE && temps.isEmpty()) temps = listOf(TempEdit(rowKeys.incrementAndGet(), null, null, null, null))
             })
             Note(TempMode.PICK_ONE + " " + tempMode.note)
@@ -489,7 +491,10 @@ private fun AmmoEditor(st: AppState, initial: Load, rifles: List<Rifle>, onSaved
     }
     if (pickingAmmo) FactoryAmmoPicker(st, com.longrange.dragcurve.exchange.FactoryAmmo.firearmCartridge(rifles.firstOrNull { it.id == l.rifleId }), onPick = { b ->
         pickingAmmo = false
-        l = com.longrange.dragcurve.exchange.FactoryAmmo.withBoxSpeed(l.copy(bulletId = b.id, name = BulletSearch.nameAfterPick(l.name, bullet, b)), b, isNew)
+        val next = com.longrange.dragcurve.exchange.FactoryAmmo.withBoxSpeed(l.copy(bulletId = b.id, name = BulletSearch.nameAfterPick(l.name, bullet, b)), b, isNew)
+        if (next.name.isNotBlank()) bad.map.remove("name")
+        if (next.muzzleVelocityFps in 300.0..5000.0) bad.map.remove("mv")
+        l = next
         bullet = b
         src = BcSelection.default(b)
         customModel = b.dragModel.takeIf { it != DragModel.CUSTOM } ?: DragModel.G7
@@ -497,7 +502,10 @@ private fun AmmoEditor(st: AppState, initial: Load, rifles: List<Rifle>, onSaved
     }, onClose = { pickingAmmo = false })
     if (picking) BulletPicker(st, onPick = { b ->
         picking = false
-        l = com.longrange.dragcurve.exchange.FactoryAmmo.withBoxSpeed(l.copy(bulletId = b.id, name = BulletSearch.nameAfterPick(l.name, bullet, b)), b, isNew)
+        val next = com.longrange.dragcurve.exchange.FactoryAmmo.withBoxSpeed(l.copy(bulletId = b.id, name = BulletSearch.nameAfterPick(l.name, bullet, b)), b, isNew)
+        if (next.name.isNotBlank()) bad.map.remove("name")
+        if (next.muzzleVelocityFps in 300.0..5000.0) bad.map.remove("mv")
+        l = next
         bullet = b
         src = BcSelection.default(b)
         customModel = b.dragModel.takeIf { it != DragModel.CUSTOM } ?: DragModel.G7

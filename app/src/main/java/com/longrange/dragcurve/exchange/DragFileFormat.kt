@@ -29,11 +29,12 @@ object DragFileFormat : LibraryFormat, DetailedImport {
         val lines = text.removePrefix("﻿").split('\n').map { it.trim('\r', ' ', '\t') }
         val first = lines.firstOrNull { it.isNotEmpty() } ?: throw IllegalArgumentException("The file is empty.")
         if (first.startsWith("{\"") || first == "{" || first.startsWith("[")) throw IllegalArgumentException("This is a JSON file, not a drag curve file.")
-        val head = first.split(',').map { it.trim() }
-        return if (head[0].equals("CFM", true) || head[0].equals("BRL", true)) drg(head, lines) else table(lines)
+        val head = (BulletCsvFormat.parse(first, ',').firstOrNull() ?: first.split(',')).map { it.trim() }
+        val tag = head.firstOrNull().orEmpty()
+        return if (tag.equals("CFM", true) || tag.equals("BRL", true) || tag.equals("CMF", true)) drg(head, lines, machFirst = tag.equals("CMF", true)) else table(lines)
     }
 
-    private fun drg(head: List<String>, lines: List<String>): ImportResult {
+    private fun drg(head: List<String>, lines: List<String>, machFirst: Boolean = false): ImportResult {
         if (head.size < 4) throw IllegalArgumentException("This drag file's first line is incomplete (expected: CFM, name, mass in kg, diameter in m).")
         val name = head[1].replace(Regex("\\s+"), " ").trim()
         val kg = head[2].toDoubleOrNull()
@@ -47,10 +48,10 @@ object DragFileFormat : LibraryFormat, DetailedImport {
         var started = false
         for (ln in lines) {
             if (!started) { started = ln.isNotEmpty(); continue }
-            val t = ln.split(Regex("[\\s;]+")).filter { it.isNotEmpty() }
+            val t = ln.split(Regex("[\\s,;]+")).filter { it.isNotEmpty() }
             if (t.size != 2) continue
-            val cd = t[0].toDoubleOrNull(); val mach = t[1].toDoubleOrNull()
-            if (cd != null && mach != null) pts += CdPoint(mach, cd)
+            val a = t[0].toDoubleOrNull(); val b = t[1].toDoubleOrNull()
+            if (a != null && b != null) pts += if (machFirst) CdPoint(a, b) else CdPoint(b, a)
         }
         val radar = remark.contains("radar", true) || remark.contains("doppler", true)
         return one(
@@ -92,7 +93,14 @@ object DragFileFormat : LibraryFormat, DetailedImport {
             raw += a to b
         }
         if (raw.size < 2) throw IllegalArgumentException("This is not a drag curve file: it has no rows of Mach and Cd numbers.")
-        val mf = machFirst ?: (raw.maxOf { it.first } > 1.2 || raw.maxOf { it.second } <= 1.2 && raw.zipWithNext().all { it.second.first >= it.first.first })
+        val mf = machFirst ?: when {
+            raw.maxOf { it.first } > 1.2 -> true
+            raw.maxOf { it.second } > 1.2 -> false
+            else -> throw IllegalArgumentException(
+                "Can't tell which column is Mach and which is Cd because both stay at or below 1.2. " +
+                    "Add a header line (Mach, Cd or Cd, Mach) above the numbers and import again."
+            )
+        }
         val pts = raw.map { if (mf) CdPoint(it.first, it.second) else CdPoint(it.second, it.first) }
 
         fun num(vararg keys: String) = keys.firstNotNullOfOrNull { meta[it]?.replace(',', '.')?.toDoubleOrNull() }

@@ -45,6 +45,7 @@ class ImportFromAppActivity : CalcActivity() {
 
     private var review: AppImport? = null
     private var reviewIsPartial = false
+    private var restoredSelection = false
     private val pickedFirearms = HashSet<String>()
     private val pickedAmmo = HashSet<String>()
     private var report: String? = null
@@ -56,7 +57,24 @@ class ImportFromAppActivity : CalcActivity() {
         setContentView(R.layout.calc_activity_scroll)
         setupToolbar(TITLE)
         content = findViewById(R.id.content)
+        if (savedInstanceState != null) {
+            reviewIsPartial = savedInstanceState.getBoolean("reviewIsPartial", false)
+            report = savedInstanceState.getString("report")
+            savedInstanceState.getStringArrayList("pickedFirearms")?.let { pickedFirearms += it; restoredSelection = true }
+            savedInstanceState.getStringArrayList("pickedAmmo")?.let { pickedAmmo += it; restoredSelection = true }
+            if (reviewIsPartial) (ImportSession.state as? ImportSession.State.Failed)?.let { review = it.partial }
+        }
         handleIntent(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("reviewIsPartial", reviewIsPartial)
+        outState.putString("report", report)
+        if (review != null) {
+            outState.putStringArrayList("pickedFirearms", ArrayList(pickedFirearms))
+            outState.putStringArrayList("pickedAmmo", ArrayList(pickedAmmo))
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -165,6 +183,14 @@ class ImportFromAppActivity : CalcActivity() {
         if (review === r) return
         review = r
         reviewIsPartial = partial
+        if (restoredSelection) {
+            restoredSelection = false
+            val validF = r.firearms.map { it.name }.toSet()
+            val validA = r.ammo.filter { it.problem == null }.map { ImportMerge.ammoKey(it) }.toSet()
+            pickedFirearms.retainAll(validF)
+            pickedAmmo.retainAll(validA)
+            return
+        }
         pickedFirearms.clear(); pickedAmmo.clear()
         r.firearms.forEach { pickedFirearms += it.name }
         r.ammo.filter { it.problem == null }.forEach { pickedAmmo += ImportMerge.ammoKey(it) }
