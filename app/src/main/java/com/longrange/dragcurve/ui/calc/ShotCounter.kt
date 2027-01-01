@@ -213,14 +213,18 @@ class ShotCounterActivity : CalcActivity() {
         val dlg = MaterialAlertDialogBuilder(this).setTitle(if (old == null) "Add an exact count" else "Change this entry")
             .setMessage(if (old == null) "Logged with today's date and time." else "Logged ${ShotText.time(this, old.recordedAt)}. The time stays the same.")
             .setView(box)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
+            .setPositiveButton(android.R.string.ok, null)
+            .setNegativeButton(android.R.string.cancel, null).create()
+        dlg.setOnShowListener {
+            count.requestFocus(); Form.showKeyboard(count)
+            dlg.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
                 val n = count.text.toString().trim().toIntOrNull()
-                if (n == null || n <= 0 || n > 1_000_000) { alert("Rounds", "Type a whole number of rounds, 1 or more."); return@setPositiveButton }
+                if (n == null || n <= 0 || n > 1_000_000) { count.error = "Type a whole number of rounds, 1 or more."; return@setOnClickListener }
+                dlg.dismiss()
                 if (old == null) add(n, note.text.toString())
                 else { store.saveShotRecord(old.copy(count = n, note = note.text.toString().trim())); render() }
             }
-            .setNegativeButton(android.R.string.cancel, null).create()
-        dlg.setOnShowListener { count.requestFocus(); Form.showKeyboard(count) }
+        }
         dlg.show()
     }
 

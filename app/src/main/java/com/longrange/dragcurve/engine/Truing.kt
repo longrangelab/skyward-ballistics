@@ -22,7 +22,9 @@ object Truing {
         val t = shot.ammoTemperatureF
         val mv0 = Engine.muzzleVelocity(load, t)
         fun loadFor(v: Double) = TempSpeeds.withSpeedAt(load, t, v)
-        return fit(mv0, mv0 * 0.80, mv0 * 1.20, impacts) { v -> comeUps(rifle, loadFor(v), bullet, shot, impacts) }
+        val lo = maxOf(mv0 * 0.80, Engine.MIN_MV_FPS + 1.0)
+        val hi = maxOf(mv0 * 1.20, lo + 10.0)
+        return fit(mv0, lo, hi, impacts) { v -> comeUps(rifle, loadFor(v), bullet, shot, impacts) }
     }
 
     fun dragScale(rifle: Rifle, load: Load, bullet: Bullet, shot: ShotInputs, impacts: List<Impact>): Result {

@@ -47,7 +47,7 @@ object ImportSession {
     val isRunning: Boolean get() = state is State.Running
 
     fun cancel() {
-        if (CaptureSession.isActive) { CaptureSession.finish(); return }
+        if (CaptureSession.isActive) { CaptureSession.abandon(); return }
         ProfileImportService.instance?.stopImport("Stopped from Skyward Ballistics.")
             ?: run { if (state is State.Running) set(State.Failed("Stopped.", AppImport())) }
     }
