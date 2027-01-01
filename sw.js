@@ -6,8 +6,8 @@
  *
  * VERSION and FILES are filled in by the build (web/app/build.gradle.kts, task webSite).
  */
-const VERSION = "2e21ab82d64c";
-const FILES = ["./", "645ae9ffd804f82eb450.wasm", "658820f72b4617efb380.wasm", "drive-config.js", "icons/apple-touch-icon.png", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/logo.png", "index.html", "manifest.webmanifest", "platform.js", "skyward.js"];
+const VERSION = "d666639d59c0";
+const FILES = ["./", "658820f72b4617efb380.wasm", "669fda407d2b57a875ef.wasm", "drive-config.js", "icons/apple-touch-icon.png", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/logo.png", "index.html", "manifest.webmanifest", "platform.js", "skyward.js"];
 const CACHE = "skyward-" + VERSION;
 
 self.addEventListener("install", (e) => {
