@@ -389,7 +389,8 @@ object DriveSync {
         var i = 0
         while (i < s.length) {
             val c = s[i]
-            if (c == '%' && i + 2 < s.length + 0 && i + 2 <= s.length - 1) { out.write(s.substring(i + 1, i + 3).toInt(16)); i += 3 }
+            val hex = if (c == '%' && i + 2 < s.length) s.substring(i + 1, i + 3).toIntOrNull(16) else null
+            if (hex != null) { out.write(hex); i += 3 }
             else { val b = (if (c == '+') " " else c.toString()).encodeToByteArray(); out.write(b, 0, b.size); i++ }
         }
         return out.toByteArray().decodeToString()

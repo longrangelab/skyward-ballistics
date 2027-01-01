@@ -460,7 +460,10 @@ internal object ComponentWeb {
     }
 
     private fun fetch(done: (Result<Pair<ImportReport?, String>>) -> Unit) =
-        fetchMaster { r -> fetchFactoryAmmo { fa -> busy = false; AppState.changed(); done(r.map { (rep, _) -> merged(rep, fa) to status().counts }) } }
+        fetchMaster { r ->
+            if (r.isFailure) { busy = false; AppState.changed(); done(r); return@fetchMaster }
+            fetchFactoryAmmo { fa -> busy = false; AppState.changed(); done(r.map { (rep, _) -> merged(rep, fa) to status().counts }) }
+        }
 
     private fun fetchMaster(done: (Result<Pair<ImportReport?, String>>) -> Unit) {
         Browser.fetch(ComponentLibrary.URL) { bytes, err, _ ->
@@ -487,8 +490,7 @@ internal object ComponentWeb {
     }
 
     fun remove(): Boolean {
-        if (!ComponentLibrary.remove(AppState.store)) return false
-        com.longrange.dragcurve.exchange.FactoryAmmo.remove(AppState.store)
+        if (!ComponentLibrary.removeAll(AppState.store)) return false
         DataPrefs.edit { remove(K_HASH); remove(K_UPDATED); remove(K_ERROR); put(K_AUTO, false) }
         AppState.changed()
         return true

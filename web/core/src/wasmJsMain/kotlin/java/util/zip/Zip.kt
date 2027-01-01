@@ -36,7 +36,7 @@ class ZipInputStream(input: InputStream) : InputStream() {
         val count = u16(eocd + 10)
         var cd = u32(eocd + 16)
         repeat(count) {
-            if (cd + 46 > bytes.size || u32(cd) != 0x02014b50) throw ZipException("Damaged zip central directory.")
+            if (cd < 0 || cd + 46 > bytes.size || u32(cd) != 0x02014b50) throw ZipException("Damaged zip central directory.")
             val method = u16(cd + 10)
             val compressed = u32(cd + 20)
             val size = u32(cd + 24)
@@ -44,9 +44,11 @@ class ZipInputStream(input: InputStream) : InputStream() {
             val extraLen = u16(cd + 30)
             val commentLen = u16(cd + 32)
             val local = u32(cd + 42)
+            if (cd + 46 + nameLen > bytes.size) throw ZipException("Damaged zip central directory.")
             val name = bytes.decodeToString(cd + 46, cd + 46 + nameLen)
-            if (local + 30 > bytes.size || u32(local) != 0x04034b50) throw ZipException("Damaged zip entry $name.")
+            if (local < 0 || local + 30 > bytes.size || u32(local) != 0x04034b50) throw ZipException("Damaged zip entry $name.")
             val dataStart = local + 30 + u16(local + 26) + u16(local + 28)
+            if (dataStart < 0 || compressed < 0 || dataStart > bytes.size) throw ZipException("Damaged zip entry $name.")
             val e = ZipEntry(name).also { it.size = size.toLong() and 0xffffffffL; it.compressedSize = compressed.toLong() and 0xffffffffL; it.method = method }
             items += Item(e, method, dataStart, compressed)
             cd += 46 + nameLen + extraLen + commentLen
@@ -58,9 +60,9 @@ class ZipInputStream(input: InputStream) : InputStream() {
     fun getNextEntry(): ZipEntry? {
         if (nextItem >= items.size) { current = null; return null }
         val it = items[nextItem++]
-        val end = it.dataStart + it.compressed
-        if (end > bytes.size) throw ZipException("Damaged zip entry ${it.entry.name}.")
-        val raw = bytes.copyOfRange(it.dataStart, end)
+        val end = it.dataStart.toLong() + it.compressed.toLong()
+        if (it.compressed < 0 || end > bytes.size.toLong()) throw ZipException("Damaged zip entry ${it.entry.name}.")
+        val raw = bytes.copyOfRange(it.dataStart, end.toInt())
         val data = when (it.method) {
             0 -> raw
             8 -> try { Inflate.inflate(raw) } catch (e: DataFormatException) { throw ZipException("Can't read ${it.entry.name}: ${e.message}") }
@@ -129,12 +131,15 @@ object Inflate {
     private val DEXT = intArrayOf(0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13)
     private val ORDER = intArrayOf(16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15)
 
-    fun inflate(src: ByteArray): ByteArray {
+    const val DEFAULT_MAX_OUT = 16 * 1024 * 1024
+
+    fun inflate(src: ByteArray, maxOut: Int = DEFAULT_MAX_OUT): ByteArray {
         val b = Bits(src)
-        var out = ByteArray(maxOf(1024, src.size * 4))
+        var out = ByteArray(minOf(maxOut, maxOf(1024, src.size * 4)))
         var n = 0
         fun put(v: Int) {
-            if (n == out.size) out = out.copyOf(out.size * 2)
+            if (n >= maxOut) throw DataFormatException("decompressed data exceeds limit")
+            if (n == out.size) out = out.copyOf(minOf(maxOut, out.size * 2))
             out[n++] = v.toByte()
         }
         val fixedLit = Huffman(IntArray(288) { when { it < 144 -> 8; it < 256 -> 9; it < 280 -> 7; else -> 8 } }, 288)

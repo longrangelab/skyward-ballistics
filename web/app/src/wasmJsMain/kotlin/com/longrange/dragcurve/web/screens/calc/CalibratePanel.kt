@@ -210,6 +210,7 @@ private fun confirmApply(cal: CalibrateState, res: Truing.Result, l: Load, shot:
     val t = shot.ammoTemperatureF
     val forVelocity = cal.resultForVelocity
     val updated = if (forVelocity) Calibration.withMv(l, res.value, t) else l.copy(dragScaleFactor = res.value)
+    if (forVelocity) Calibration.mvProblem(updated)?.let { err -> AppState.alert("Can't apply", err); return }
     val what = if (forVelocity) {
         val base = if (TempSpeeds.hasTable(l))
             " (every speed in its temperature table moves by the same ${velText(abs(updated.muzzleVelocityFps - l.muzzleVelocityFps))})"

@@ -207,7 +207,7 @@ fun LoadEditScreen(route: Route) {
                 bul = store.saveUserBullet(bul)
             }
         }
-        out = BcSelection.apply(out.copy(bulletId = bul.id, zeroConfirmed = true,
+        out = BcSelection.apply(com.longrange.dragcurve.exchange.AmmoCopy.confirmed(out).copy(bulletId = bul.id, zeroConfirmed = true,
             recipe = out.recipe?.let { it.copy(cbtoComparator = it.cbtoComparator.trim(), shoulderComparator = it.shoulderComparator.trim()) }?.takeIf { !it.isEmpty }), bul, st.src, st.editModel, finalRows)
         val before = store.loads(null).firstOrNull { it.id == out.id }?.bulletId
         store.saveLoad(out)
