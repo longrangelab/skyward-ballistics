@@ -166,16 +166,21 @@ class BarrelCleaningActivity : CalcActivity() {
             old?.let { setText(it.note) }
         }
         box.addView(row); box.addView(note)
-        MaterialAlertDialogBuilder(this).setTitle(if (old == null) "When did you clean it?" else "Change this cleaning")
+        val dlg = MaterialAlertDialogBuilder(this).setTitle(if (old == null) "When did you clean it?" else "Change this cleaning")
             .setMessage("Rounds logged after this date and time count as rounds since cleaning.")
             .setView(box)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
+            .setPositiveButton(android.R.string.ok, null)
+            .setNegativeButton(android.R.string.cancel, null).create()
+        dlg.setOnShowListener {
+            dlg.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
                 val at = cal.timeInMillis
-                if (at > System.currentTimeMillis() + 60_000) { alert("Date and time", "Pick a date and time that has already passed."); return@setPositiveButton }
+                if (at > System.currentTimeMillis() + 60_000) { alert("Date and time", "Pick a date and time that has already passed."); return@setOnClickListener }
+                dlg.dismiss()
                 if (old == null) log(at, note.text.toString())
                 else { store.saveShotRecord(old.copy(recordedAt = at, note = note.text.toString().trim())); render() }
             }
-            .setNegativeButton(android.R.string.cancel, null).show()
+        }
+        dlg.show()
     }
 
     private fun askInterval() {
@@ -186,17 +191,23 @@ class BarrelCleaningActivity : CalcActivity() {
             rifle.cleanEveryRounds?.let { setText(it.toString()) }
         }
         box.addView(n)
-        val dlg = MaterialAlertDialogBuilder(this).setTitle("Clean every")
+        val b = MaterialAlertDialogBuilder(this).setTitle("Clean every")
             .setMessage("After this many rounds since the last cleaning, the firearm shows as due for a cleaning.")
             .setView(box)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
+            .setPositiveButton(android.R.string.ok, null)
+            .setNegativeButton(android.R.string.cancel, null)
+        if (rifle.cleanEveryRounds != null) b.setNeutralButton("Turn off") { _, _ -> saveInterval(null) }
+        val dlg = b.create()
+        dlg.setOnShowListener {
+            n.requestFocus(); Form.showKeyboard(n)
+            dlg.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
                 val v = BarrelCare.interval(n.text.toString())
-                if (v == null && n.text.isNotBlank()) { alert("Clean every", "Type a whole number of rounds from 1 to 100,000, or leave it empty for no reminder."); return@setPositiveButton }
+                if (v == null && n.text.isNotBlank()) { n.error = "Type a whole number from 1 to 100,000, or leave empty."; return@setOnClickListener }
+                dlg.dismiss()
                 saveInterval(v)
             }
-            .setNegativeButton(android.R.string.cancel, null)
-        if (rifle.cleanEveryRounds != null) dlg.setNeutralButton("Turn off") { _, _ -> saveInterval(null) }
-        dlg.create().apply { setOnShowListener { n.requestFocus(); Form.showKeyboard(n) } }.show()
+        }
+        dlg.show()
     }
 
     private fun saveInterval(v: Int?) {

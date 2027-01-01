@@ -159,8 +159,7 @@ object ComponentLibraryUi {
     }
 
     fun remove(c: Context): Boolean {
-        if (!ComponentLibrary.remove(Stores.get(c))) return false
-        FactoryAmmo.remove(Stores.get(c))
+        if (!ComponentLibrary.removeAll(Stores.get(c))) return false
         prefs(c).edit().remove(K_HASH).remove(K_ETAG).remove(K_LAST_MODIFIED).remove(K_UPDATED).remove(K_ERROR).putBoolean(K_AUTO, false).apply()
         return true
     }

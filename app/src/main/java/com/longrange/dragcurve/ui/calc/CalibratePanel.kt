@@ -305,6 +305,11 @@ class CalibratePanel(private val host: PanelHost, private val box: LinearLayout)
         val t = shot.ammoTemperatureF
         val updated = if (resultForVelocity) Calibration.withMv(l, res.value, t)
             else l.copy(dragScaleFactor = res.value)
+        if (resultForVelocity) Calibration.mvProblem(updated)?.let { err ->
+            MaterialAlertDialogBuilder(ctx).setTitle("Can't apply").setMessage(err)
+                .setPositiveButton(android.R.string.ok, null).show()
+            return
+        }
         val what = if (resultForVelocity) {
             val base = if (com.longrange.dragcurve.engine.TempSpeeds.hasTable(l))
                 " (every speed in its temperature table moves by the same ${vel(kotlin.math.abs(updated.muzzleVelocityFps - l.muzzleVelocityFps), st)})"

@@ -675,12 +675,17 @@ class TnfCompareScreen : CalcActivity() {
         val s = settings
         val unit = Units.label(Quantity.VELOCITY, s)
         val f = numberField(unit, Num.trim(Units.toDisplay(Quantity.VELOCITY, mvFps, s), Units.decimals(Quantity.VELOCITY, s)))
-        MaterialAlertDialogBuilder(this).setTitle(title).setView(dialogBox("Muzzle velocity, $unit" to f))
-            .setPositiveButton(android.R.string.ok) { _, _ ->
+        val dlg = MaterialAlertDialogBuilder(this).setTitle(title).setView(dialogBox("Muzzle velocity, $unit" to f))
+            .setPositiveButton(android.R.string.ok, null)
+            .setNegativeButton(android.R.string.cancel, null).create()
+        dlg.setOnShowListener {
+            dlg.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
                 val v = Num.parse(f.text)?.let { Units.fromDisplay(Quantity.VELOCITY, it, s) }
-                if (v == null || v < 600 || v > 4800) alert("Muzzle velocity", "Type a velocity between 600 and 4800 fps.") else onOk(v)
+                if (v == null || v < 600 || v > 4800) f.error = "Type a velocity between 600 and 4800 fps."
+                else { dlg.dismiss(); onOk(v) }
             }
-            .setNegativeButton(android.R.string.cancel, null).show()
+        }
+        dlg.show()
     }
 
     private fun askCustom(index: Int?) {
@@ -690,20 +695,25 @@ class TnfCompareScreen : CalcActivity() {
         val name = EditText(this).apply { hint = "e.g. 6.5 PRC 147"; setText(old?.label.orEmpty()); maxLines = 1; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES }
         val mv = numberField(unit, old?.mvFps?.let { Num.trim(Units.toDisplay(Quantity.VELOCITY, it, s), Units.decimals(Quantity.VELOCITY, s)) }.orEmpty())
         val bc = numberField("e.g. 0.351", old?.g7Bc?.let { fmt(it, 3) }.orEmpty())
-        MaterialAlertDialogBuilder(this).setTitle(if (old == null) "Type in a TNF profile" else "Edit")
+        val dlg = MaterialAlertDialogBuilder(this).setTitle(if (old == null) "Type in a TNF profile" else "Edit")
             .setView(dialogBox("Name" to name, "Muzzle velocity, $unit" to mv, "G7 BC" to bc))
-            .setPositiveButton(android.R.string.ok) { _, _ ->
+            .setPositiveButton(android.R.string.ok, null)
+            .setNegativeButton(android.R.string.cancel, null).create()
+        dlg.setOnShowListener {
+            dlg.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
                 val v = Num.parse(mv.text)?.let { Units.fromDisplay(Quantity.VELOCITY, it, s) }
                 val b = Num.parse(bc.text)
                 when {
-                    v == null || v < 600 || v > 4800 -> alert("Muzzle velocity", "Type a velocity between 600 and 4800 fps.")
-                    b == null || b < 0.03 || b > 1.5 -> alert("G7 BC", "Type a G7 BC between 0.03 and 1.5 (most rifle bullets are 0.2–0.4).")
+                    v == null || v < 600 || v > 4800 -> mv.error = "Type a velocity between 600 and 4800 fps."
+                    b == null || b < 0.03 || b > 1.5 -> bc.error = "Type a G7 BC between 0.03 and 1.5."
                     else -> {
+                        dlg.dismiss()
                         val e = TnfCompare.Entry(TnfCompare.Kind.CUSTOM, label = name.text.toString().trim(), mvFps = v, g7Bc = b)
                         if (index == null) add(e) else { entries = entries.toMutableList().also { it[index] = e }; save(); recompute() }
                     }
                 }
             }
-            .setNegativeButton(android.R.string.cancel, null).show()
+        }
+        dlg.show()
     }
 }

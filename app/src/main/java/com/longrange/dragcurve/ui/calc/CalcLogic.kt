@@ -397,9 +397,16 @@ object Calibration {
     fun baseMvFor(load: Load, mvAtTemp: Double, tempF: Double): Double =
         mvAtTemp - load.velocityPerDegFps * (tempF - load.powderTempF)
 
-    /** The ammo set to [mvAtTemp] at [tempF]: with a temperature table every speed moves by the same amount. */
+    /** The ammo set to [mvAtTemp] at [tempF]: with a temperature table every speed moves by the same amount. Clears any unmeasured/other-firearm MV flag. */
     fun withMv(load: Load, mvAtTemp: Double, tempF: Double): Load =
-        com.longrange.dragcurve.engine.TempSpeeds.withSpeedAt(load, tempF, mvAtTemp)
+        com.longrange.dragcurve.engine.TempSpeeds.withSpeedAt(load, tempF, mvAtTemp).copy(muzzleVelocitySource = "")
+
+    /** Why a calibrated velocity can't be saved onto [load], or null when valid. */
+    fun mvProblem(load: Load): String? = when {
+        load.muzzleVelocityFps < com.longrange.dragcurve.engine.Engine.MIN_MV_FPS || load.muzzleVelocityFps > 6000.0 ->
+            "That would put the muzzle velocity at ${Num.trim(load.muzzleVelocityFps, 0)} fps, outside the allowed 300–6000 fps range."
+        else -> com.longrange.dragcurve.engine.TempSpeeds.problem(load)
+    }
 
     fun hint(velocityMode: Boolean, machs: List<Double>): String? {
         if (machs.isEmpty()) return null
